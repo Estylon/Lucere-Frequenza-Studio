@@ -121,10 +121,29 @@ def _request():
         return request
 
 
+def _compiler():
+    """Triton builds a small C helper the first time its kernels run, with the TinyCC it ships. It looks for that
+    compiler under this interpreter's own site-packages, and in the layered environment triton lives elsewhere:
+    point it at the real place. A choice already made (the CC variable) is left alone."""
+    if os.name != 'nt' or os.environ.get('CC'):
+        return
+    try:
+        import importlib.util
+        import sysconfig
+        inside = Path('triton', 'runtime', 'tcc', 'tcc.exe')
+        spec = importlib.util.find_spec('triton')
+        real = Path(spec.origin).parent.parent / inside if spec and spec.origin else None
+        if real and real.is_file() and not (Path(sysconfig.get_path('platlib')) / inside).is_file():
+            os.environ['CC'] = str(real)
+    except Exception as error:
+        _log(f'bundled C compiler not located: {error!r}')
+
+
 def register():
     """Called by vLLM in each of its processes; only the one that owns the engine has anything to patch."""
     if not os.environ.get('FREQUENZA_LORA_STATE'):
         return
+    _compiler()
     from vllm.engine.arg_utils import EngineArgs
     if getattr(EngineArgs, '_frequenza_lora', False):
         return

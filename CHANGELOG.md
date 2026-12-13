@@ -2,6 +2,15 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
+## Unreleased
+
+### Fixed
+- **"Apply now" on a freshly installed or updated engine.** The first time its LoRA code runs, the engine builds a
+  small helper with the C compiler it ships, and looked for that compiler inside the studio's layered Python
+  environment, where it is not. The language model then failed to load ("Failed to find C compiler") and the
+  studio fell back to a merged copy of the model for good. The plugin now points the engine at its own compiler.
+  If the studio already gave up on your computer, delete `app/data/lora-runtime/refused.json` and start it again.
+
 ## 1.1.0 (2026-12-13)
 
 ### Added

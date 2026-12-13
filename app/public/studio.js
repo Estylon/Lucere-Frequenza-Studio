@@ -919,25 +919,37 @@ document.querySelectorAll('[data-part]').forEach(button => button.onclick = () =
 const chooser = byId('choose-adapter'), strength = byId('strength'), upload = byId('upload-adapter');
 const applyAdapter = byId('apply-adapter'), prepareAdapter = byId('prepare-adapter'), feedback = byId('loader-result');
 const autoTrigger = byId('auto-trigger');
+const loraFolder = byId('lora-folder');
 let loras = {}, adapterInUse = null, adapterNext = null, adaptersAvailable = true;
+// The engine loads LoRAs while it runs: one it can take, and the base model, need no restart.
+let liveLora = false, liveRank = 0;
+const appliesNow = name => liveLora && (!name || (loras[name] && loras[name].rank <= liveRank));
+// A LoRA read from the user's own folder is named "dir:<path inside it>": shown without the prefix.
+const inFolder = name => name.startsWith('dir:'), shownName = name => inFolder(name) ? name.slice(4) : name;
 
 // Under the description: which LoRA the engine is running and whether its trigger word is being added.
 function showTriggerNote() {
   const used = adapterInUse, line = byId('trigger-note');
   line.hidden = !used?.trigger;
-  if (used?.trigger) line.textContent = t(used.auto === false ? 'lora.note.off' : 'lora.note.on', used.name, used.scale, used.trigger);
+  if (used?.trigger) line.textContent = t(used.auto === false ? 'lora.note.off' : 'lora.note.on', shownName(used.name), used.scale, used.trigger);
 }
 function showScale() {
   const lora = loras[chooser.value];
   byId('lora-help').hidden = !lora;
   if (lora) byId('lora-help').textContent = t('lora.help', lora.rank, lora.mb)
-    + (lora.trigger ? t('lora.help.trigger', lora.trigger) : '') + t('lora.help.strength');
+    + (lora.trigger ? t('lora.help.trigger', lora.trigger) : '') + t('lora.help.strength')
+    + (appliesNow(chooser.value) ? t('lora.help.now') : '');
   byId('auto-trigger-row').hidden = !lora?.trigger;
+  applyAdapter.textContent = appliesNow(chooser.value) ? t('lora.apply.now') : t('lora.apply');
+  prepareAdapter.hidden = Boolean(appliesNow(chooser.value));
   strength.disabled = !chooser.value;
   byId('scale-label').textContent = chooser.value ? Number(strength.value).toFixed(2) : '—';
 }
 function showApplied() {
-  const label = choice => choice ? choice.name + ' × ' + choice.scale : t('lora.base');
+  const label = choice => choice ? shownName(choice.name) + ' × ' + choice.scale : t('lora.base');
+  for (const option of chooser.options) {
+    if (inFolder(option.value)) option.textContent = shownName(option.value) + ' · ' + t('lora.from-folder');
+  }
   byId('applied').textContent = adaptersAvailable ? t('lora.applied', label(adapterInUse), label(adapterNext)) : t('lora.unavailable');
   chooser.options[0].textContent = t('lora.base.option');
 }
@@ -949,7 +961,12 @@ async function loadAdapters(selected) {
   adapterInUse = data.current;
   adapterNext = data.next;
   adaptersAvailable = data.available !== false;
-  chooser.replaceChildren(new Option(t('lora.base.option'), ''), ...Object.keys(loras).sort().map(name => new Option(name, name)));
+  liveLora = Boolean(data.live);
+  liveRank = data.maxRank || 0;
+  loraFolder.value = data.folder || '';
+  // imported LoRAs first, then the ones of the folder; lora-e2 before lora-e10
+  const order = (a, b) => inFolder(a) - inFolder(b) || a.localeCompare(b, undefined, { numeric: true });
+  chooser.replaceChildren(new Option(t('lora.base.option'), ''), ...Object.keys(loras).sort(order).map(name => new Option(shownName(name), name)));
   showTriggerNote();
   chooser.value = selected ?? data.next?.name ?? '';
   autoTrigger.checked = (chooser.value && chooser.value === data.current?.name ? data.current.auto : data.next?.auto) !== false;
@@ -958,6 +975,7 @@ async function loadAdapters(selected) {
   showApplied();
   applyAdapter.disabled = prepareAdapter.disabled = !adaptersAvailable;
   if (data.busy) feedback.textContent = t('lora.busy');
+  else if (data.problem) feedback.textContent = t('lora.problem', data.problem);
 }
 async function adapterTask(task) {
   applyAdapter.disabled = prepareAdapter.disabled = upload.disabled = chooser.disabled = true;
@@ -1003,6 +1021,11 @@ upload.onchange = () => adapterTask(async () => {
   await loadAdapters(result.name);
   feedback.textContent = t('lora.imported');
 });
+byId('save-folder').onclick = () => adapterTask(async () => {
+  const result = await sendAdapter('?folder', JSON.stringify({ folder: loraFolder.value.trim() }), 'application/json');
+  await loadAdapters();
+  feedback.textContent = result.folder ? t('lora.folder.read', result.count) : t('lora.folder.none');
+});
 prepareAdapter.onclick = () => adapterTask(async () => {
   feedback.textContent = t('lora.preparing');
   await sendAdapter('', adapterChoice(), 'application/json');
@@ -1010,14 +1033,26 @@ prepareAdapter.onclick = () => adapterTask(async () => {
   feedback.textContent = t('lora.saved');
 });
 applyAdapter.onclick = () => {
-  if (!confirm(t('lora.confirm'))) return;
+  const now = appliesNow(chooser.value);
+  if (!now && !confirm(t('lora.confirm'))) return;
   adapterTask(async () => {
-    feedback.textContent = t('lora.merging');
-    await sendAdapter('', adapterChoice(), 'application/json');
+    const what = chooser.value ? shownName(chooser.value) + ' × ' + Number(strength.value).toFixed(2) : t('lora.base');
+    feedback.textContent = now ? t('lora.applying') : t('lora.merging');
+    const result = await sendAdapter('', adapterChoice(), 'application/json');
+    if (result.live) {
+      await loadAdapters();
+      feedback.textContent = t('lora.applied.now', what);
+      return;
+    }
+    if (now && !confirm(t('lora.confirm.fallback'))) {
+      await loadAdapters();
+      feedback.textContent = t('lora.saved.next');
+      return;
+    }
     feedback.textContent = t('lora.restarting');
     await sendAdapter('?restart', '{}', 'application/json');
     await loadAdapters();
-    feedback.textContent = t('lora.done', chooser.value ? chooser.value + ' × ' + Number(strength.value).toFixed(2) : t('lora.base'));
+    feedback.textContent = t('lora.done', what);
   });
 };
 

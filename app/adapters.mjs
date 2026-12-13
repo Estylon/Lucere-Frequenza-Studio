@@ -1,35 +1,78 @@
 // Load LoRA: language-model LoRAs for ACE Music V1 Flash (as made by Lucere AFV1 Trainer, the layout of the
 // community LoRAs): tensors "<layer>/<module>/A|B", metadata rank, alpha and optionally trigger.
-// The engine reads its weights once, at start, and cannot load a LoRA: the studio builds a copy of the
-// language model with the LoRA merged in and starts the engine on that copy (serve --target).
+// The engine loads the chosen LoRA while it runs (lora-runtime.mjs): the next song uses it, with no restart.
+// Where that is not possible the studio builds, as it always did, a copy of the language model with the LoRA
+// merged in and starts the engine on that copy (serve --target).
+// LoRAs come from the studio's own folder (imported files) and from a folder of the user's, read in place.
 import { readdir, mkdir, writeFile, rename, stat, open, rm, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { appDir, modelsFolder } from './engine.mjs';
 import { mergeLora } from './lora-merge.mjs';
+import { prepareRuntime, setLora, runtimeStatus, maxRank } from './lora-runtime.mjs';
 import { fail } from './messages.mjs';
 
 const root = join(appDir, 'data', 'adapters');
 const config = join(root, 'selection.json');
+const folderConfig = join(root, 'folder.json');
 const sizeLimit = 700_000_000;
 const valid = name => typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}$/.test(name)
   && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name);
-const loraFile = name => join(root, name + '.safetensors');
 const slotDir = slot => join(root, '.slot-' + slot);
 
-// The choice saved for the next start, if its merged model is really there.
+// The user's own folder of LoRAs (for instance the trainer's runs), read where it is: nothing is copied.
+// Its LoRAs are named "dir:<path inside the folder, without .safetensors>".
+const folderPrefix = 'dir:';
+async function loraFolder() {
+  try {
+    const { folder } = JSON.parse(await readFile(folderConfig, 'utf8'));
+    return typeof folder === 'string' ? folder : '';
+  } catch {
+    return '';
+  }
+}
+export function folderParts(name) {
+  const parts = name.slice(folderPrefix.length).split('/');
+  return parts.length <= 4 && parts.every(part => part && part !== '.' && part !== '..' && !/[\\:*?"<>|\x00-\x1f]/.test(part)) ? parts : null;
+}
+// The file of a LoRA by name, in the studio's own folder or in the user's; null for a name that is neither.
+async function loraFile(name) {
+  if (typeof name !== 'string') return null;
+  if (!name.startsWith(folderPrefix)) return valid(name) ? join(root, name + '.safetensors') : null;
+  const folder = await loraFolder(), parts = folderParts(name);
+  return folder && parts ? join(folder, ...parts) + '.safetensors' : null;
+}
+
+// The choice saved for the next start: a LoRA the engine loads while it runs (runtime: only its file is needed)
+// or a merged copy of the model (slot), if that copy is really there.
 async function selection() {
   try {
     const saved = JSON.parse(await readFile(config, 'utf8'));
-    if (valid(saved.name) && ['a', 'b'].includes(saved.slot) && saved.scale > 0 && saved.scale <= 2
-        && (await stat(join(slotDir(saved.slot), 'model.safetensors'))).isFile()) return saved;
+    const file = await loraFile(saved.name);
+    if (!file || !(saved.scale > 0 && saved.scale <= 2)) return null;
+    if (saved.runtime) return (await stat(file)).isFile() ? saved : null;
+    if (['a', 'b'].includes(saved.slot) && (await stat(join(slotDir(saved.slot), 'model.safetensors'))).isFile()) return saved;
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn(error.message);
   }
   return null;
 }
 
-let current = null;   // what the running engine was started with
+let current = null;   // what the running engine is using
+let runtime = null;   // what the running engine was given to load LoRAs while it runs, or null: then they are merged
 let busy = false;
+
+// A LoRA can be changed at once when the engine runs the base BF16 model with the plugin.
+async function live(info) {
+  if (!runtime || current?.slot) return false;
+  if (info?.flash_precision && info.flash_precision !== 'BF16') return false;
+  return (await runtimeStatus()).active;
+}
+
+// The copy of the language model with the LoRA merged in, for what the engine cannot load while it runs.
+async function merge(name, file, scale, slot, options) {
+  const result = await mergeLora({ baseDir: join(modelsFolder(options), 'lm'), loraFile: file, dest: slotDir(slot), strength: scale });
+  console.log('LoRA ' + name + ' × ' + scale + ': ' + result.matrices + ' matrices merged in ' + result.seconds.toFixed(1) + ' s');
+}
 
 // The trigger word of the LoRA in use goes in front of every description, unless switched off.
 export function withTrigger(caption) {
@@ -91,16 +134,58 @@ async function describeFile(file) {
 
 const usesStandardModel = options => !(options.models || options['ace-url'] || process.env.ACEMUSIC_MODELS || process.env.FREQUENZA_ACE_URL);
 
-// Called before every engine start: adds --target for the chosen LoRA and removes the copy that is not used.
-export async function adapterOptions(options) {
-  current = null;
+// Called before every engine start: hands the engine what it needs to load LoRAs while it runs and tells the
+// plugin the saved choice, or adds --target for a merged copy; removes the copies that are not used.
+export async function adapterOptions(options, allowRuntime = true) {
+  current = runtime = null;
   if (!usesStandardModel(options)) return options;
   current = await selection();
-  if (current) current.trigger = (await describeFile(loraFile(current.name)).catch(() => null))?.trigger || '';
+  runtime = allowRuntime ? await prepareRuntime() : null;
+  const file = current && await loraFile(current.name);
+  if (current?.runtime && !runtime) {
+    // This start cannot load LoRAs while running: use a merged copy. The saved choice stays as it is.
+    const { name, scale, auto } = current;
+    current = await merge(name, file, scale, 'a', options).then(() => ({ name, scale, slot: 'a', auto }), error => {
+      console.error(error.message);
+      return null;
+    });
+  }
+  if (current) current.trigger = (await describeFile(file).catch(() => null))?.trigger || '';
   for (const slot of ['a', 'b']) {
     if (current?.slot !== slot) await rm(slotDir(slot), { recursive: true, force: true }).catch(() => {});
   }
-  return current ? { ...options, target: slotDir(current.slot) } : options;
+  if (runtime) {
+    await setLora(current?.runtime ? file : null, current?.scale);
+    options = { ...options, lora: runtime };
+  }
+  return current?.slot ? { ...options, target: slotDir(current.slot) } : options;
+}
+
+// The LoRAs found in the user's folder and up to three levels below it: name -> rank, trigger word, size.
+const scanned = new Map();   // file -> what its header said, while size and date stay the same
+async function folderLoras() {
+  const folder = await loraFolder(), found = {};
+  const walk = async (dir, prefix, depth) => {
+    const items = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const item of items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
+      if (Object.keys(found).length >= 500) return;
+      if (item.isDirectory()) {
+        if (depth < 3 && !item.name.startsWith('.')) await walk(join(dir, item.name), prefix + item.name + '/', depth + 1);
+        continue;
+      }
+      const name = folderPrefix + prefix + item.name.slice(0, -12);
+      if (!item.isFile() || !item.name.endsWith('.safetensors') || !folderParts(name)) continue;
+      const file = join(dir, item.name);
+      const info = await stat(file).catch(() => null);
+      if (!info) continue;
+      const seen = scanned.get(file);
+      const lora = seen?.size === info.size && seen.time === info.mtimeMs ? seen.lora : await describeFile(file).catch(() => null);
+      scanned.set(file, { size: info.size, time: info.mtimeMs, lora });
+      if (lora) found[name] = lora;
+    }
+  };
+  if (folder) await walk(folder, '', 0);
+  return found;
 }
 
 async function save(next) {
@@ -108,16 +193,21 @@ async function save(next) {
   await rename(config + '.tmp', config);
 }
 
-export async function adapters({ req, res, url, reply, readBytes, readJson, restart, options }) {
+export async function adapters({ req, res, url, reply, readBytes, readJson, restart, options, engineInfo }) {
   await mkdir(root, { recursive: true });
   if (req.method === 'GET') {
     const names = (await readdir(root)).filter(file => file.endsWith('.safetensors')).map(file => file.slice(0, -12)).filter(valid);
     const loras = {};
     for (const name of names) {
-      const info = await describeFile(loraFile(name)).catch(() => null);
+      const info = await describeFile(await loraFile(name)).catch(() => null);
       if (info) loras[name] = info;
     }
-    return reply(res, 200, { loras, current, next: await selection(), busy, available: usesStandardModel(options) });
+    Object.assign(loras, await folderLoras());
+    // live: a LoRA of rank up to maxRank, and the base model, are applied at once, with no restart.
+    return reply(res, 200, {
+      loras, current, next: await selection(), busy, available: usesStandardModel(options),
+      live: await live(await engineInfo()), maxRank, problem: runtime ? (await runtimeStatus()).error : '', folder: await loraFolder()
+    });
   }
   if (req.method !== 'POST' || req.headers['x-studio'] !== 'adapters') throw fail('request.forbidden', 403);
   if (busy) throw fail('lora.busy', 409);
@@ -129,7 +219,7 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
       const bytes = await readBytes(req, sizeLimit);
       if (!describeBytes(bytes)) throw fail('lora.format');
       try {
-        await writeFile(loraFile(name), bytes, { flag: 'wx' });
+        await writeFile(await loraFile(name), bytes, { flag: 'wx' });
       } catch (error) {
         throw fail(error.code === 'EEXIST' ? 'lora.exists' : 'lora.import');
       }
@@ -143,29 +233,61 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
       if (saved && saved.name === current?.name) await save({ ...saved, auto });
       return reply(res, 200, { auto });
     }
+    if (url.searchParams.has('folder')) {
+      const { folder } = await readJson(req);
+      if (typeof folder !== 'string' || folder.length > 500) throw fail('lora.folder');
+      if (folder && (!isAbsolute(folder) || !(await stat(folder).then(item => item.isDirectory(), () => false)))) throw fail('lora.folder');
+      const chosen = folder && resolve(folder);
+      await writeFile(folderConfig + '.tmp', JSON.stringify({ folder: chosen }));
+      await rename(folderConfig + '.tmp', folderConfig);
+      return reply(res, 200, { folder: chosen, count: Object.keys(await folderLoras()).length });
+    }
     if (url.searchParams.has('restart')) {
       await restart();
       return reply(res, 200, { restarting: true });
     }
     const { name, scale, auto } = await readJson(req);
-    let next = null;
-    if (name !== '') {
-      if (!valid(name) || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw fail('lora.choice');
-      const file = loraFile(name);
-      const info = await describeFile(file).catch(error => { throw error.key ? error : fail('lora.missing', 404); });
-      if (!info) throw fail('lora.format');
-      const slot = current?.slot === 'a' ? 'b' : 'a';   // never the folder the running engine reads
-      try {
-        const result = await mergeLora({ baseDir: join(modelsFolder(), 'lm'), loraFile: file, dest: slotDir(slot), strength: scale });
-        console.log('LoRA ' + name + ' × ' + scale + ': ' + result.matrices + ' matrices merged in ' + result.seconds.toFixed(1) + ' s');
-      } catch (error) {
-        console.error(error.message);
-        throw error.key ? error : fail('lora.merge', 500, error.message);
+    const info = await engineInfo();
+    const atOnce = await live(info);
+    // A song is three requests to the language model: changing the LoRA between them would mix two models in one song.
+    const idle = () => {
+      if (info?.busy || info?.queued?.length || info?.running?.length) throw fail('lora.wait', 409);
+    };
+    let next = null, applied = false;
+    if (name === '') {
+      if (atOnce) {
+        idle();
+        await setLora(null);
+        current = null;
+        applied = true;
       }
-      next = { name, scale, slot, auto: auto !== false };
+    } else {
+      const file = await loraFile(name);
+      if (!file || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw fail('lora.choice');
+      const lora = await describeFile(file).catch(error => { throw error.key ? error : fail('lora.missing', 404); });
+      if (!lora) throw fail('lora.format');
+      if (runtime && lora.rank <= maxRank) {
+        // The engine loads it while it runs: nothing to build, and no restart if it already runs the base model.
+        next = { name, scale, runtime: true, auto: auto !== false };
+        if (atOnce) {
+          idle();
+          await setLora(file, scale);
+          current = { ...next, trigger: lora.trigger };
+          applied = true;
+        }
+      } else {
+        const slot = current?.slot === 'a' ? 'b' : 'a';   // never the folder the running engine reads
+        try {
+          await merge(name, file, scale, slot, options);
+        } catch (error) {
+          console.error(error.message);
+          throw error.key ? error : fail('lora.merge', 500, error.message);
+        }
+        next = { name, scale, slot, auto: auto !== false };
+      }
     }
     await save(next);
-    return reply(res, 200, { next });
+    return reply(res, 200, { next, live: applied });
   } finally {
     busy = false;
   }

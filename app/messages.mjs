@@ -54,7 +54,9 @@ const en = {
   'lora.nonfinite': 'The LoRA contains invalid values, or the strength is too high: {0}',
   'lora.empty': 'The LoRA contains no matrices.',
   'lora.disk': 'Not enough free disk space: the merged model needs about {0} GB.',
-  'lora.merge': 'The model with the LoRA could not be built: {0}'
+  'lora.merge': 'The model with the LoRA could not be built: {0}',
+  'lora.wait': 'A song is being made or is waiting in the queue: wait until it is finished, then apply.',
+  'lora.folder': 'Folder not found. Write its full path, for example D:\\Music\\LoRA.'
 };
 
 const it = {
@@ -111,7 +113,9 @@ const it = {
   'lora.nonfinite': 'Il LoRA contiene valori non validi, oppure l’intensità è troppo alta: {0}',
   'lora.empty': 'Il LoRA non contiene matrici.',
   'lora.disk': 'Spazio su disco insufficiente: il modello fuso occupa circa {0} GB.',
-  'lora.merge': 'Impossibile costruire il modello con il LoRA: {0}'
+  'lora.merge': 'Impossibile costruire il modello con il LoRA: {0}',
+  'lora.wait': 'C’è una canzone in corso o in coda: attendi che finisca, poi applica.',
+  'lora.folder': 'Cartella non trovata. Scrivi il percorso completo, per esempio D:\\Musica\\LoRA.'
 };
 
 export const catalogs = { en, it };

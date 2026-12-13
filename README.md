@@ -12,7 +12,7 @@ This is an independent community project. It is not made or endorsed by the make
 
 - Windows 10/11, 64-bit
 - An NVIDIA graphics card. Developed and tested on Windows 11 with an RTX 4090 (24 GB) only. The installer downloads the full-precision (BF16) weights; on cards with less memory the engine may not fit
-- About 10 GB of disk space for the model weights, a few more for the engine's Python environment, and about 4 GB while a LoRA is loaded
+- About 10 GB of disk space for the model weights, a few more for the engine's Python environment, and about 4 GB more only if a LoRA has to be merged into a copy of the model (see [Load LoRA](#load-lora))
 - [Pinokio](https://pinokio.co/), or Node.js 22.13 or later. The studio itself needs no npm packages and no Python
 - Optional: FFmpeg on the `PATH`, to write artist, album and cover into exported MP3 and FLAC files
 
@@ -59,16 +59,37 @@ If you already have the engine archive, run `node engine.mjs --archive "C:\path\
 The studio loads language-model LoRAs for ACE Music V1 Flash: the files made by [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), which use the layout of the community LoRAs (tensors `<layer>/<module>/A` and `/B`, `rank` and `alpha` in the metadata). A file is about 120 MB at rank 32.
 
 1. Press **Load LoRA**.
-2. In **Import a LoRA file** choose the `.safetensors` file (up to 700 MB). It is copied into `app/data/adapters`.
-3. Choose it in the list. The window shows its rank and, when the file has one, the trigger word that calls up the style.
+2. Tell the studio where your LoRAs are, in one of two ways:
+   - **Folder of your LoRAs**: write the full path of a folder (for example the `data/runs` folder of Lucere AFV1 Trainer) and press **Read this folder**. Every LoRA in it and in its subfolders, up to three levels down, appears in the list marked *from your folder*. Nothing is copied: a LoRA you train tomorrow is there the next time you open the window.
+   - **Import a LoRA file**: choose a `.safetensors` file (up to 700 MB). It is copied into `app/data/adapters`.
+3. Choose a LoRA in the list. The window shows its rank and, when the file has one, the trigger word that calls up the style.
 4. Set the **strength**. 1 is the LoRA as it was trained. Higher values push the effect harder but the lyrics start to get lost; in our tests the words held up to about 1.2.
-5. Press **Apply and restart the engine**. The studio builds a copy of the language model with the LoRA merged in (about 4 GB, a few seconds) and restarts the engine, which is ready again in one or two minutes. Generations in progress stop.
+5. Press **Apply now**. The LoRA is in use from the next song: the engine is not restarted and nothing is written next to the model. The same goes for a change of strength, another LoRA, or **Base model**.
 
-To go back, choose **Base model** and apply again. **Prepare for the next start** saves the choice without restarting.
+The studio refuses a change while a song is being made or is waiting in the queue: a song is three steps of the language model, and a change in between would mix two models in one song. Wait for it to finish and apply again.
 
 **Automatic trigger word.** While a LoRA with a trigger word is in use, the studio puts the word at the start of every description (`word, description…`), also for requests sent through the API. It is not repeated when the description already starts with it, and an empty description stays empty. A line under the description field says which LoRA is in use. Untick **Add the trigger word … by itself** in the Load LoRA window to write it yourself: for the LoRA in use this takes effect at once, without a restart.
 
-Why a copy: the official engine reads its weights once, at start, and cannot load a LoRA on top of the model. The studio keeps only the copy in use and deletes the other at each start, so there is at most one 4 GB copy on disk. The merge is done by the studio itself (`app/lora-merge.mjs`, plain Node) and gives the same numbers, bit for bit, as the reference formula `W + B·A · alpha/rank · strength` computed with PyTorch. Load LoRA needs the BF16 language model (`lm/model.safetensors`) and works when the studio starts the engine itself with the standard model folder.
+### How it works
+
+The engine's language model runs on [vLLM](https://github.com/vllm-project/vllm), which can add a LoRA to each request, but the engine has no option to switch that on. The studio does it from outside, without changing any file of the engine:
+
+- At start it builds a small Python environment in `app/data/lora-runtime/python` that points to the engine's own environment and adds one vLLM plugin (`app/lora-runtime/frequenza_lora.py`). It takes a few seconds, once per engine version.
+- It starts the engine with `serve --ar-python <that environment>`. The plugin turns on vLLM's LoRA support and gives every request the LoRA named in `app/data/lora-runtime/state.json`, which **Apply now** rewrites.
+- The LoRA is converted once into the layout vLLM reads and kept in `app/data/lora-runtime/cache` (about the size of the LoRA; only the one in use is kept).
+
+What to expect, measured on the one machine this was tested on (Windows 11, RTX 4090): the result matches the merged copy within rounding, the same seed with the same LoRA gives the same song again, and a song with a LoRA takes a little longer than one without (a 45-second song took 17 to 18 seconds on the base model and 21 to 25 with a LoRA). With run-time loading switched on, the base model rounds its numbers slightly differently too, so a seed you noted with an earlier version of the studio may now give a different song.
+
+### When a copy of the model is still made
+
+In these cases the button reads **Apply and restart the engine**, and the studio does what earlier versions always did: it builds a copy of the language model with the LoRA merged in (about 4 GB, a few seconds) and restarts the engine on it (`serve --target`), which is ready again in two to three minutes (a start on a merged copy took about two and a half minutes on our machine, against about one on the base model). Generations in progress stop. **Prepare for the next start** saves the choice without restarting.
+
+- The LoRA has a rank above 64.
+- The engine is not running the full-precision (BF16) model.
+- The engine is running on a merged copy from an earlier choice: the first change restarts it, the following ones are applied at once.
+- The language model did not load with the plugin. The studio notices, starts the engine again without it, and remembers this for that engine version (`app/data/lora-runtime/refused.json`; delete the file to try again, an engine update lifts it by itself).
+
+The studio keeps only the copy in use and deletes the other at each start. The merge is done by the studio itself (`app/lora-merge.mjs`, plain Node) and gives the same numbers, bit for bit, as the reference formula `W + B·A · alpha/rank · strength` computed with PyTorch. Load LoRA needs the BF16 language model (`lm/model.safetensors`) and works when the studio starts the engine itself with the standard model folder.
 
 ## Local API
 
@@ -87,8 +108,8 @@ The server listens on the loopback address only. It forwards generation, history
 | `POST /api/sessions/{id}/song` | Change title and rating |
 | `POST /api/sessions/{id}/retake` | A new song that keeps the start up to `seconds` |
 | `GET /studio/workspace` | Projects, presets and the project of each song |
-| `GET /studio/adapters` | The LoRAs, the one in use and the one chosen for the next start |
-| `POST /studio/adapters` | Import, choose, restart, trigger word (header `X-Studio: adapters`) |
+| `GET /studio/adapters` | The LoRAs, the one in use, the one chosen for the next start, the LoRA folder, and `live`: whether a choice is applied at once |
+| `POST /studio/adapters` | Import, choose, LoRA folder, restart, trigger word (header `X-Studio: adapters`) |
 
 ### JavaScript
 
@@ -103,11 +124,12 @@ if (!response.ok) throw new Error((await response.json()).error);
 const { id } = await response.json();
 console.log(base + "/api/sessions/" + id + "/events?since=0");
 
-// Load a LoRA at strength 1 and restart the engine with it ("name": "" is the base model)
+// Use a LoRA at strength 1 ("name": "" is the base model). The answer says whether it is in use at once
+// ("live": true) or the engine has to restart with it.
 const adapters = base + "/studio/adapters";
 const headers = { "X-Studio": "adapters", "Content-Type": "application/json" };
-await fetch(adapters, { method: "POST", headers, body: JSON.stringify({ name: "my_lora", scale: 1 }) });
-await fetch(adapters + "?restart", { method: "POST", headers, body: "{}" });
+const choice = await fetch(adapters, { method: "POST", headers, body: JSON.stringify({ name: "my_lora", scale: 1 }) });
+if (!(await choice.json()).live) await fetch(adapters + "?restart", { method: "POST", headers, body: "{}" });
 ```
 
 ### Python
@@ -126,10 +148,10 @@ def post(path, payload, headers=None):
 
 print(post("/api/sessions", {"caption": "Solo piano, moonlit and calm", "duration": 30})["id"])
 
-# Load a LoRA at strength 1 and restart the engine with it
+# Use a LoRA at strength 1; restart the engine only if it could not be applied at once
 studio = {"X-Studio": "adapters"}
-post("/studio/adapters", {"name": "my_lora", "scale": 1}, studio)
-post("/studio/adapters?restart", {}, studio)
+if not post("/studio/adapters", {"name": "my_lora", "scale": 1}, studio)["live"]:
+    post("/studio/adapters?restart", {}, studio)
 ```
 
 ### Curl
@@ -139,11 +161,15 @@ curl http://127.0.0.1:8780/studio/status
 curl -H "Content-Type: application/json" -d '{"caption":"Instrumental cinematic strings","duration":30}' http://127.0.0.1:8780/api/sessions
 curl http://127.0.0.1:8780/api/sessions/ID/flac -o song.flac
 
-# LoRAs: list, import a file, choose it at strength 1, restart the engine
+# LoRAs: list, import a file, choose it at strength 1 (the answer has "live": true when it is in use at once),
+# restart the engine (only needed when "live" is false)
 curl http://127.0.0.1:8780/studio/adapters
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/octet-stream" --data-binary @lora-e10.safetensors "http://127.0.0.1:8780/studio/adapters?import=my_lora"
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"my_lora","scale":1}' http://127.0.0.1:8780/studio/adapters
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?restart"
+# read LoRAs from a folder of yours, in place ("" stops using it); they are then named "dir:<path inside the folder>"
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"folder":"D:/Music/LoRA"}' "http://127.0.0.1:8780/studio/adapters?folder"
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:my_run/lora-e10","scale":1}' http://127.0.0.1:8780/studio/adapters
 # switch the automatic trigger word of the LoRA in use off (or on), without a restart
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?trigger=off"
 ```
@@ -157,7 +183,7 @@ cd app
 node --test
 ```
 
-The tests cover the LoRA merge on a small made-up model and check that every text exists in both languages. They do not start the engine.
+The tests cover the LoRA merge on a small made-up model and the names of the LoRAs read from a folder, and check that every text exists in both languages. They do not start the engine.
 
 ## Licence and responsible use
 

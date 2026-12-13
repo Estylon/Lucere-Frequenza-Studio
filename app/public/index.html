@@ -213,9 +213,12 @@
     <label class="field">LoRA<select id="choose-adapter"><option value="">Base model</option></select></label>
     <label class="field" data-i18n="loader.strength">Strength <output id="scale-label">1.00</output><input type="range" id="strength" min="0.05" max="2" step="0.05" value="1"></label>
     <label class="check" id="auto-trigger-row" hidden data-i18n="loader.auto-trigger"><input type="checkbox" id="auto-trigger" checked> Add the trigger word at the start of the description by itself</label>
+    <label class="field" data-i18n="loader.folder">Folder of your LoRAs<input id="lora-folder" maxlength="500" spellcheck="false" autocomplete="off"></label>
+    <div class="actions"><button class="secondary" id="save-folder" data-i18n="loader.folder.read">Read this folder</button></div>
+    <p data-i18n="loader.folder.about">Write the full path of a folder, for example the runs folder of Lucere AFV1 Trainer. The LoRAs in it and in its subfolders appear in the list above without being imported: the files stay where they are. Leave it empty and press the button to stop using it.</p>
     <label class="field" data-i18n="loader.import">Import a LoRA file (.safetensors)<input type="file" id="upload-adapter" accept=".safetensors"></label>
-    <p data-i18n="loader.about">Accepts language-model LoRAs made with Lucere AFV1 Trainer (the same format as the community LoRAs for ACE Music V1 Flash). The engine reads its weights only when it starts: Apply builds a copy of the language model with the LoRA merged in (about 4 GB, a few seconds) and restarts the engine. The previous copy is deleted at the restart.</p>
-    <div class="actions"><button class="primary" id="apply-adapter" data-i18n="loader.apply">Apply and restart the engine</button> <button class="secondary" id="prepare-adapter" data-i18n="loader.prepare">Prepare for the next start</button></div>
+    <p data-i18n="loader.about">Accepts language-model LoRAs made with Lucere AFV1 Trainer (the same format as the community LoRAs for ACE Music V1 Flash). The engine loads the LoRA while it runs: Apply now puts it in use from the next song, with no restart and no copy of the model, and the same goes for a change of strength or a return to the base model. Where that is not possible (a LoRA above rank 64, or an engine that does not run the BF16 model), Apply builds a copy of the language model with the LoRA merged in (about 4 GB) and restarts the engine; the previous copy is deleted at the restart.</p>
+    <div class="actions"><button class="primary" id="apply-adapter">Apply and restart the engine</button> <button class="secondary" id="prepare-adapter" data-i18n="loader.prepare">Prepare for the next start</button></div>
     <p id="loader-result" role="status"></p>
   </dialog>
   <dialog id="project-dialog" class="studio-dialog" aria-labelledby="project-dialog-title">

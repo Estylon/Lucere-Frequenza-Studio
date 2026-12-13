@@ -1,0 +1,2 @@
+[vllm.general_plugins]
+frequenza_lora = frequenza_lora:register

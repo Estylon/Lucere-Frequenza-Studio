@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { appDir, startEngine, stopEngine } from './engine.mjs';
+import { refuseRuntime } from './lora-runtime.mjs';
 import { join, resolve } from 'node:path';
 import { StudioLibrary, sessionIdPattern } from './library.mjs';
 import { workspaceRoute } from './workspace-routes.mjs';
@@ -41,8 +42,19 @@ const staticFiles = new Map([
 let engine = { managed: !values['ace-url'], detail: note('engine.preparing') };
 let engineStart;
 
+// LoRAs are loaded by the engine while it runs (lora-runtime.mjs). If the language model does not load that
+// way, the engine is started once more the plain way and LoRAs are merged into a copy of the model, as before.
+let runtimeLora = true, runtimeFailed = false;
+function withoutRuntime() {
+  if (!runtimeLora) return;
+  runtimeLora = false;
+  runtimeFailed = true;
+  console.error('The language model did not load with run-time LoRA loading: starting the engine again without it.');
+  restartEngine().catch(error => console.error(error.message));
+}
 function launchEngine() {
-  engineStart = adapterOptions(values).then(startEngine).then(state => { engine = state; }, error => {
+  const start = options => startEngine({ ...options, onLoraFailure: withoutRuntime });
+  engineStart = adapterOptions(values, runtimeLora).then(start).then(state => { engine = state; }, error => {
     engine = { managed: engine.managed, detail: error.key ? error : error.message };
     console.error(error.message);
   });
@@ -152,6 +164,11 @@ async function studioStatus(lang) {
       return response.json();
     }));
     if (identity.service !== 'acemusic') throw new Error('not acemusic');
+    // The plain start worked where the one with the plugin did not: the plugin was the cause.
+    if (runtimeFailed && info.readiness === 'ready') {
+      runtimeFailed = false;
+      await refuseRuntime();
+    }
     return { connected: true, ...info, version: identity.version, detail };
   } catch {
     const child = engine.process;
@@ -188,7 +205,7 @@ const server = createServer(async (req, res) => {
       if (originHost !== req.headers.host) throw fail('request.origin', 403);
     }
     if (url.pathname === '/studio/adapters') {
-      return await adapters({ req, res, url, reply, readBytes, readJson, restart: restartEngine, options: values });
+      return await adapters({ req, res, url, reply, readBytes, readJson, restart: restartEngine, options: values, engineInfo: () => studioStatus('en') });
     }
     if (url.pathname.startsWith('/studio/') && await workspaceRoute({
       req, res, path: url.pathname, library, canTag, readJson, readBytes, reply

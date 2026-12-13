@@ -12,7 +12,7 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 
 - Windows 10/11 a 64 bit
 - Una scheda grafica NVIDIA. Sviluppato e provato solo su Windows 11 con una RTX 4090 (24 GB). L'installazione scarica i pesi a precisione piena (BF16); con schede con meno memoria il motore potrebbe non starci
-- Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB mentre un LoRA è caricato
+- Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA va fuso in una copia del modello (vedi [Carica LoRA](#carica-lora))
 - [Pinokio](https://pinokio.co/), oppure Node.js 22.13 o successivo. Lo studio in sé non richiede pacchetti npm né Python
 - Facoltativo: FFmpeg nel `PATH`, per scrivere artista, album e copertina negli MP3 e FLAC esportati
 
@@ -59,16 +59,37 @@ Se hai già l'archivio del motore, esegui `node engine.mjs --archive "C:\percors
 Lo studio carica i LoRA sul modello di composizione di ACE Music V1 Flash: i file prodotti da [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), che usano il formato dei LoRA della comunità (tensori `<strato>/<modulo>/A` e `/B`, `rank` e `alpha` nei metadati). Un file pesa circa 120 MB a rank 32.
 
 1. Premi **Carica LoRA**.
-2. In **Importa un file LoRA** scegli il file `.safetensors` (fino a 700 MB). Viene copiato in `app/data/adapters`.
-3. Sceglilo nell'elenco. La finestra mostra il rank e, se il file la contiene, la parola chiave che richiama lo stile.
+2. Di' allo studio dove sono i tuoi LoRA, in uno di questi due modi:
+   - **Cartella dei tuoi LoRA**: scrivi il percorso completo di una cartella (per esempio la cartella `data/runs` di Lucere AFV1 Trainer) e premi **Leggi questa cartella**. Tutti i LoRA che contiene, anche nelle sottocartelle fino a tre livelli, compaiono nell'elenco segnati *dalla tua cartella*. Non viene copiato nulla: un LoRA che alleni domani c'è già la prossima volta che apri la finestra.
+   - **Importa un file LoRA**: scegli un file `.safetensors` (fino a 700 MB). Viene copiato in `app/data/adapters`.
+3. Scegli un LoRA nell'elenco. La finestra mostra il rank e, se il file la contiene, la parola chiave che richiama lo stile.
 4. Regola l'**intensità**. 1 è il LoRA così com'è stato allenato. Valori più alti accentuano l'effetto ma il testo comincia a perdersi; nelle nostre prove le parole hanno retto fino a circa 1,2.
-5. Premi **Applica e riavvia il motore**. Lo studio prepara una copia del modello di composizione con il LoRA fuso dentro (circa 4 GB, pochi secondi) e riavvia il motore, che torna pronto in uno o due minuti. Le generazioni in corso si interrompono.
+5. Premi **Applica subito**. Il LoRA è in uso dalla canzone successiva: il motore non viene riavviato e accanto al modello non viene scritto nulla. Lo stesso vale per cambiare intensità, scegliere un altro LoRA o tornare al **Modello base**.
 
-Per tornare indietro scegli **Modello base** e applica di nuovo. **Prepara per il prossimo avvio** salva la scelta senza riavviare.
+Lo studio rifiuta il cambio mentre una canzone è in corso o in coda: una canzone è fatta di tre passaggi del modello di composizione, e un cambio a metà mescolerebbe due modelli nella stessa canzone. Aspetta che finisca e applica di nuovo.
 
 **Parola chiave automatica.** Finché è in uso un LoRA con una parola chiave, lo studio la mette all'inizio di ogni descrizione (`parola, descrizione…`), anche per le richieste fatte via API. Non la ripete se la descrizione comincia già con quella parola, e una descrizione vuota resta vuota. Sotto il campo della descrizione una riga dice quale LoRA è in uso. Per scriverla a mano togli la spunta **Aggiungi da solo la parola chiave** nella finestra Carica LoRA: per il LoRA in uso vale da subito, senza riavvio.
 
-Perché una copia: il motore ufficiale legge i pesi una volta sola, all'avvio, e non sa caricare un LoRA sopra il modello. Lo studio tiene solo la copia in uso e cancella l'altra a ogni avvio, quindi su disco c'è al massimo una copia da 4 GB. La fusione la fa lo studio stesso (`app/lora-merge.mjs`, solo Node) e dà gli stessi numeri, bit per bit, della formula di riferimento `W + B·A · alpha/rank · intensità` calcolata con PyTorch. Carica LoRA richiede il modello di composizione BF16 (`lm/model.safetensors`) e funziona quando è lo studio ad avviare il motore con la cartella standard dei modelli.
+### Come funziona
+
+Il modello di composizione del motore gira su [vLLM](https://github.com/vllm-project/vllm), che sa aggiungere un LoRA a ogni richiesta, ma il motore non ha un'opzione per attivarlo. Lo studio lo fa da fuori, senza cambiare nessun file del motore:
+
+- All'avvio prepara un piccolo ambiente Python in `app/data/lora-runtime/python` che punta all'ambiente del motore e aggiunge un solo plugin di vLLM (`app/lora-runtime/frequenza_lora.py`). Bastano pochi secondi, una volta per ogni versione del motore.
+- Avvia il motore con `serve --ar-python <quell'ambiente>`. Il plugin accende il supporto LoRA di vLLM e dà a ogni richiesta il LoRA scritto in `app/data/lora-runtime/state.json`, che **Applica subito** riscrive.
+- Il LoRA viene convertito una volta nel formato che vLLM legge e tenuto in `app/data/lora-runtime/cache` (grande più o meno quanto il LoRA; resta solo quello in uso).
+
+Che cosa aspettarsi, misurato sull'unico computer su cui è stato provato (Windows 11, RTX 4090): il risultato coincide con quello della copia fusa a meno degli arrotondamenti, lo stesso seme con lo stesso LoRA ridà la stessa canzone, e una canzone con un LoRA richiede un po' più di tempo di una senza (una canzone di 45 secondi ha richiesto 17-18 secondi con il modello base e 21-25 con un LoRA). Con il caricamento al volo attivo anche il modello base arrotonda i numeri in modo leggermente diverso: un seme annotato con una versione precedente dello studio può dare ora una canzone diversa.
+
+### Quando serve ancora una copia del modello
+
+In questi casi il pulsante dice **Applica e riavvia il motore** e lo studio fa quello che le versioni precedenti facevano sempre: prepara una copia del modello di composizione con il LoRA fuso dentro (circa 4 GB, pochi secondi) e riavvia il motore su quella copia (`serve --target`), che torna pronto in due o tre minuti (sul nostro computer un avvio su una copia fusa ha richiesto circa due minuti e mezzo, contro circa uno sul modello base). Le generazioni in corso si interrompono. **Prepara per il prossimo avvio** salva la scelta senza riavviare.
+
+- Il LoRA ha un rank oltre 64.
+- Il motore non sta usando il modello a precisione piena (BF16).
+- Il motore sta usando una copia fusa per una scelta precedente: il primo cambio lo riavvia, i successivi si applicano subito.
+- Il modello di composizione non si è caricato con il plugin. Lo studio se ne accorge, riavvia il motore senza, e se lo ricorda per quella versione del motore (`app/data/lora-runtime/refused.json`; cancella il file per riprovare, un aggiornamento del motore lo toglie da solo).
+
+Lo studio tiene solo la copia in uso e cancella l'altra a ogni avvio. La fusione la fa lo studio stesso (`app/lora-merge.mjs`, solo Node) e dà gli stessi numeri, bit per bit, della formula di riferimento `W + B·A · alpha/rank · intensità` calcolata con PyTorch. Carica LoRA richiede il modello di composizione BF16 (`lm/model.safetensors`) e funziona quando è lo studio ad avviare il motore con la cartella standard dei modelli.
 
 ## API locale
 
@@ -87,8 +108,8 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /api/sessions/{id}/song` | Modifica di titolo e voto |
 | `POST /api/sessions/{id}/retake` | Un nuovo brano che conserva l'inizio fino a `seconds` |
 | `GET /studio/workspace` | Progetti, preset e progetto di ogni brano |
-| `GET /studio/adapters` | I LoRA, quello in uso e quello scelto per il prossimo avvio |
-| `POST /studio/adapters` | Importa, scegli, riavvia, parola chiave (intestazione `X-Studio: adapters`) |
+| `GET /studio/adapters` | I LoRA, quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, e `live`: se una scelta viene applicata subito |
+| `POST /studio/adapters` | Importa, scegli, cartella dei LoRA, riavvia, parola chiave (intestazione `X-Studio: adapters`) |
 
 ### JavaScript
 
@@ -103,11 +124,12 @@ if (!response.ok) throw new Error((await response.json()).error);
 const { id } = await response.json();
 console.log(base + "/api/sessions/" + id + "/events?since=0");
 
-// Carica un LoRA a intensità 1 e riavvia il motore ("name": "" è il modello base)
+// Usa un LoRA a intensità 1 ("name": "" è il modello base). La risposta dice se è in uso da subito
+// ("live": true) o se il motore va riavviato con quel LoRA.
 const adapters = base + "/studio/adapters";
 const headers = { "X-Studio": "adapters", "Content-Type": "application/json" };
-await fetch(adapters, { method: "POST", headers, body: JSON.stringify({ name: "mio_lora", scale: 1 }) });
-await fetch(adapters + "?restart", { method: "POST", headers, body: "{}" });
+const choice = await fetch(adapters, { method: "POST", headers, body: JSON.stringify({ name: "mio_lora", scale: 1 }) });
+if (!(await choice.json()).live) await fetch(adapters + "?restart", { method: "POST", headers, body: "{}" });
 ```
 
 ### Python
@@ -126,10 +148,10 @@ def post(path, payload, headers=None):
 
 print(post("/api/sessions", {"caption": "Solo piano, moonlit and calm", "duration": 30})["id"])
 
-# Carica un LoRA a intensità 1 e riavvia il motore
+# Usa un LoRA a intensità 1; riavvia il motore solo se non è stato applicato subito
 studio = {"X-Studio": "adapters"}
-post("/studio/adapters", {"name": "mio_lora", "scale": 1}, studio)
-post("/studio/adapters?restart", {}, studio)
+if not post("/studio/adapters", {"name": "mio_lora", "scale": 1}, studio)["live"]:
+    post("/studio/adapters?restart", {}, studio)
 ```
 
 ### Curl
@@ -139,11 +161,15 @@ curl http://127.0.0.1:8780/studio/status
 curl -H "Content-Type: application/json" -d '{"caption":"Instrumental cinematic strings","duration":30}' http://127.0.0.1:8780/api/sessions
 curl http://127.0.0.1:8780/api/sessions/ID/flac -o brano.flac
 
-# LoRA: elenco, importa un file, sceglilo a intensità 1, riavvia il motore
+# LoRA: elenco, importa un file, sceglilo a intensità 1 (la risposta ha "live": true quando è in uso da subito),
+# riavvia il motore (serve solo quando "live" è false)
 curl http://127.0.0.1:8780/studio/adapters
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/octet-stream" --data-binary @lora-e10.safetensors "http://127.0.0.1:8780/studio/adapters?import=mio_lora"
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"mio_lora","scale":1}' http://127.0.0.1:8780/studio/adapters
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?restart"
+# leggi i LoRA da una tua cartella, senza copiarli ("" smette di usarla); si chiamano poi "dir:<percorso dentro la cartella>"
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"folder":"D:/Musica/LoRA"}' "http://127.0.0.1:8780/studio/adapters?folder"
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:mia_run/lora-e10","scale":1}' http://127.0.0.1:8780/studio/adapters
 # spegni (off) o riaccendi (on) la parola chiave automatica del LoRA in uso, senza riavvio
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?trigger=off"
 ```
@@ -157,7 +183,7 @@ cd app
 node --test
 ```
 
-I test coprono la fusione del LoRA su un piccolo modello inventato e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore.
+I test coprono la fusione del LoRA su un piccolo modello inventato e i nomi dei LoRA letti da una cartella, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore.
 
 ## Licenza e uso responsabile
 

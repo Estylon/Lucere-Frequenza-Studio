@@ -14,7 +14,7 @@ import { fail, note } from './messages.mjs';
 
 export const appDir = fileURLToPath(new URL('.', import.meta.url));
 // FREQUENZA_ENGINE_DIR lets two copies of the studio share one engine installation.
-const engineDir = process.env.FREQUENZA_ENGINE_DIR ? resolve(process.env.FREQUENZA_ENGINE_DIR) : join(appDir, '.engine');
+export const engineDir = process.env.FREQUENZA_ENGINE_DIR ? resolve(process.env.FREQUENZA_ENGINE_DIR) : join(appDir, '.engine');
 const executable = process.platform === 'win32' ? 'acemusic.exe' : 'acemusic';
 const installedBinary = join(engineDir, executable);
 const runtimeEnv = {
@@ -171,8 +171,13 @@ export async function startEngine(options) {
   const args = ['serve', '--port', String(port), '--models', models, '--out', output];
   if (options.target) args.push('--target', options.target);
   if (options.staged) args.push('--staged');
+  // LoRA at run time (lora-runtime.mjs): the language model runs in the layered Python environment, where
+  // vLLM finds the plugin; the plugin gets its two paths through the environment.
+  const lora = options.lora;
+  if (lora) args.push('--ar-python', lora.python);
+  const env = lora ? { ...runtimeEnv, FREQUENZA_LORA_STATE: lora.state, FREQUENZA_LORA_CACHE: lora.cache } : runtimeEnv;
   const child = spawn(binary, args, {
-    cwd: appDir, env: runtimeEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+    cwd: appDir, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
   });
   state.process = child;
   for (const [stream, outputStream] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
@@ -185,6 +190,11 @@ export async function startEngine(options) {
       for (const line of lines) {
         const clean = line.replace(/\x1b\[[0-9;]*[a-z]/gi, '').trim();
         if (clean && /fail|error|cuda|memory|loading|warm|download/i.test(clean)) state.detail = clean.slice(-600);
+        // With the plugin the language model did not load: the studio starts the engine again without it.
+        if (lora && !state.loraFailed && /Language model.*failed to load/i.test(clean)) {
+          state.loraFailed = true;
+          options.onLoraFailure?.();
+        }
       }
     });
   }

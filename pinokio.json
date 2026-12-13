@@ -1,0 +1,19 @@
+{
+  "title": "Lucere Frequenza Studio",
+  "description": "Local music studio for ACE Music V1 Flash, with LoRA loading",
+  "icon": "app/public/mark.png",
+  "platform": "win32",
+  "arch": "x64",
+  "links": [
+    {
+      "title": "Engine",
+      "links": [
+        {
+          "type": "website",
+          "value": "https://acemusic.ai/",
+          "title": "ACE Music"
+        }
+      ]
+    }
+  ]
+}

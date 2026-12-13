@@ -1,0 +1,1040 @@
+import { mountWorkspace } from './workspace.js';
+import { t, currentLanguage, languageHeader, setLanguage, onLanguage, translatePage } from './i18n.js';
+
+const byId = id => document.getElementById(id);
+const form = byId('song-form');
+const audio = byId('audio');
+const sampleRate = 48000;
+const running = new Set(['created', 'queued', 'running', 'pausing']);
+const downloadable = new Set(['complete', 'paused', 'stopped']);
+const statusKeys = { created: 'queued', queued: 'queued', running: 'running', pausing: 'pausing', paused: 'paused', stopped: 'stopped', complete: 'complete', failed: 'failed' };
+const statusName = status => statusKeys[status] ? t('status.' + statusKeys[status]) : '';
+// The example songs. The sung example follows the interface language.
+const sungExample = {
+  en: {
+    caption: 'Indie pop at 108 BPM, intimate warm vocal, clean electric guitars and live drums. Sparse verse, rising pre-chorus, wide melodic chorus with soft harmonies.',
+    lyrics: '[Verse]\nStreetlights lean across the bridge\nthe river keeps a silver thread\nI fold the day into my coat\nand take the long way home instead\n\n[Chorus]\nKeep the time with open hands\nuntil the sky turns into blue\nwe are awake like summer tides\nwhen the wind comes rolling through'
+  },
+  it: {
+    caption: 'Italian indie pop at 108 BPM, intimate warm vocal, clean electric guitars and live drums. Sparse verse, rising pre-chorus, wide melodic chorus with soft harmonies.',
+    lyrics: '[Verse]\nLe luci della tangenziale\nsi fanno piccole da qui\nla notte sembra respirare\nquando mi dici resta qui\n\n[Chorus]\nTieni il tempo con le mani\nfinché il cielo cambia blu\nsiamo svegli come il mare\nquando il vento sale su'
+  }
+};
+const presets = {
+  get indie() { return sungExample[currentLanguage()]; },
+  cinema: { caption: 'Cinematic dark fantasy instrumental, low strings, distant horns and spacious percussion. Quiet ominous opening, a gradual rise and a broad orchestral release.' },
+  lofi: { caption: 'Instrumental lo-fi hip hop, 84 BPM, brushed drums, Rhodes chords, warm upright bass and soft tape saturation. Relaxed evening mood.' }
+};
+
+const state = {
+  health: { readiness: 'warming' }, songs: [], pageSize: 20, more: false, filter: 'all',
+  listRequest: 0, signature: '', selected: null, submitting: false,
+  detailVisible: false, live: null, offset: 0, context: null, gain: null
+};
+
+const storedFields = ['song-title', 'caption', 'lyrics', 'duration', 'custom-duration', 'batch', 'bpm', 'keyscale', 'seed', 'timesignature', 'abc', 'score', 'streaming'];
+const draftKey = 'frequenza-studio-draft-v1';
+
+function setText(node, value) {
+  const text = String(value ?? '');
+  if (node.textContent !== text) node.textContent = text;
+}
+
+function clock(seconds) {
+  const whole = Math.max(0, Math.floor(Number(seconds) || 0));
+  return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
+}
+
+function route(id, suffix = '') {
+  return '/api/sessions/' + encodeURIComponent(id) + (suffix ? '/' + suffix : '');
+}
+
+async function request(path, body, signal) {
+  const response = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? languageHeader() : { 'Content-Type': 'application/json', ...languageHeader() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || t('error.request', response.status));
+  return result;
+}
+
+function notify(id, message, error = false) {
+  const element = byId(id);
+  setText(element, message);
+  element.hidden = !message;
+  element.classList.toggle('error', error);
+}
+
+function setMode(mode) {
+  form.elements.mode.value = mode;
+  const instrumental = mode === 'instrumental';
+  byId('lyrics-field').hidden = instrumental;
+  byId('lyrics').disabled = instrumental;
+  byId('lyrics').required = !instrumental;
+}
+
+function updateForm() {
+  setMode(form.elements.mode.value);
+  const custom = byId('duration').value === 'custom';
+  byId('custom-duration-field').hidden = !custom;
+  byId('custom-duration').disabled = !custom;
+  setText(byId('caption-count'), byId('caption').value.length + ' / 1500');
+  const lines = byId('lyrics').value.split(/\n/).map(x=>x.trim()).filter(Boolean);
+  const parts = lines.filter(x=>/^\[.+\]$/.test(x)).length;
+  setText(byId('meter-text'), t('meter', lines.length - parts, parts));
+  byId('generate').disabled = state.health.readiness !== 'ready' || state.submitting;
+}
+
+function composerDraft() {
+  const draft = { mode: form.elements.mode.value };
+  for (const id of storedFields) {
+    const field = byId(id);
+    draft[id] = field.type === 'checkbox' ? field.checked : field.value;
+  }
+  return draft;
+}
+
+function applyComposerDraft(draft) {
+  if (['song', 'instrumental'].includes(draft.mode)) setMode(draft.mode);
+  for (const id of storedFields) {
+    const field = byId(id);
+    const value = draft[id];
+    if (field.type === 'checkbox' && typeof value === 'boolean') field.checked = value;
+    if (typeof value === 'string') {
+      if (field instanceof HTMLSelectElement && ![...field.options].some(option => option.value === value)) continue;
+      field.value = value;
+    }
+  }
+}
+
+function saveDraft() {
+  try {
+    localStorage.setItem(draftKey, JSON.stringify(composerDraft()));
+  } catch {
+    // The form still works when browser storage is unavailable.
+  }
+}
+
+function restoreDraft() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (draft) applyComposerDraft(draft);
+  } catch {
+    // A corrupted draft should not prevent the studio from opening.
+  }
+}
+
+function focusComposer() {
+  if (byId('create').hidden) switchDesk('both');
+  byId('create').scrollIntoView({ block: 'start' });
+  byId('caption').focus({ preventScroll: true });
+}
+
+function loadPreset(name) {
+  const preset = presets[name];
+  if (!preset) return;
+  setMode(preset.lyrics ? 'song' : 'instrumental');
+  byId('caption').value = preset.caption;
+  if (preset.lyrics) byId('lyrics').value = preset.lyrics;
+  updateForm();
+  saveDraft();
+  focusComposer();
+}
+
+async function refreshHealth() {
+  const previous = state.health.readiness;
+  try {
+    state.health = await request('/studio/status', undefined, AbortSignal.timeout(3500));
+  } catch {
+    state.health = { readiness: 'offline', unreachable: true };
+  }
+  paintHealth();
+  updateForm();
+  if (state.health.readiness !== previous || !state.songs.length) renderLibrary();
+}
+
+function paintHealth() {
+  const health = state.health;
+  if (health.unreachable) health.detail = t('health.unreachable');
+  const modelState = byId('engine-state');
+  modelState.dataset.state = health.readiness;
+  modelState.title = health.detail || '';
+  const known = ['ready', 'warming', 'cold', 'failed', 'offline'].includes(health.readiness);
+  setText(byId('engine-label'), t('engine.' + (known ? health.readiness : 'unknown')));
+  const active = (health.running?.length || Number(Boolean(health.busy))) + (health.queued?.length || 0);
+  setText(byId('queue-status'), active ? t(active === 1 ? 'queue.one' : 'queue.many', active) : t('queue.idle'));
+}
+
+async function loadLibrary({ userAction = false } = {}) {
+  const revision = ++state.listRequest;
+  if (!state.health.connected) {
+    renderLibrary();
+    return;
+  }
+  const query = byId('search').value.trim();
+  const projectId = workspace.activeId();
+  const results = [];
+  let more = false;
+  try {
+    for (let offset = 0; results.length < state.pageSize; offset += 20) {
+      const params = new URLSearchParams({ q: query, sort: state.filter === 'liked' ? 'liked' : 'newest', offset });
+      const page = await request('/api/sessions?' + params);
+      if (revision !== state.listRequest) return;
+      const items = page.sessions || [];
+      if (!items.length) break;
+      results.push(...items.filter(item => workspace.matches(item, projectId)));
+      more = Boolean(page.more);
+      if (!more) break;
+    }
+    state.songs = [...new Map(results.map(item => [item.id, item])).values()].slice(0, state.pageSize);
+    state.more = more || results.length > state.pageSize;
+    renderLibrary();
+    renderPlayer();
+  } catch (error) {
+    if (userAction && revision === state.listRequest) notify('form-message', error.message, true);
+  }
+}
+
+function artwork(id) {
+  const element = document.createElement('span');
+  element.className = 'track-art';
+  element.dataset.tone = String((parseInt(id.slice(-2), 16) || 0) % 4);
+  element.textContent = '♪';
+  element.setAttribute('aria-hidden', 'true');
+  return element;
+}
+
+function renderLibrary() {
+  const items = orderedSongs();
+  setText(byId('loaded'), t(items.length === 1 ? 'loaded.one' : 'loaded.many', items.length));
+  byId('more').hidden = !state.more || !state.health.connected;
+  const empty = byId('library-empty');
+  empty.hidden = items.length > 0;
+  if (!items.length) {
+    const offline = !state.health.connected;
+    const searching = Boolean(byId('search').value.trim());
+    setText(byId('empty-title'), t('empty.' + (offline && state.health.readiness === 'warming' ? 'warming'
+      : offline ? 'offline' : searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));
+    setText(byId('empty-copy'), offline
+      ? (state.health.detail || t('empty.copy.offline'))
+      : t('empty.copy.' + (searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));
+    byId('example').hidden = state.health.connected && (searching || state.filter === 'liked');
+  }
+  const pick = workspace.preferred();
+  const signature = JSON.stringify([items, state.selected?.id, state.filter, pick]);
+  if (state.signature === signature) return;
+  state.signature = signature;
+  const list = byId('tracks');
+  const focus = list.contains(document.activeElement) ? document.activeElement.dataset.focus : '';
+  const fragment = document.createDocumentFragment();
+  for (const item of items) {
+    const line = document.createElement('li');
+    line.className = 'track';
+    line.dataset.selected = String(item.id === state.selected?.id);
+    const select = document.createElement('button');
+    select.className = 'track-select';
+    select.type = 'button';
+    select.dataset.focus = item.id + ':open';
+    select.setAttribute('aria-pressed', line.dataset.selected);
+    select.addEventListener('click', () => selectSong(item));
+    const copy = document.createElement('span');
+    const title = document.createElement('strong');
+    const description = document.createElement('span');
+    copy.className = 'track-copy';
+    title.textContent = item.title || t('untitled');
+    description.textContent = item.caption || statusName(item.status);
+    copy.append(title, description);
+    if (item.id === pick) {
+      const picked = document.createElement('span');
+      picked.className = 'chosen-tag';
+      picked.textContent = t('chosen');
+      copy.append(picked);
+    }
+    select.append(artwork(item.id), copy);
+    const extra = document.createElement('span');
+    extra.className = 'track-extra';
+    const label = document.createElement('span');
+    label.textContent = running.has(item.status) ? statusName(item.status)
+      : item.seconds > 0 ? clock(item.seconds) : statusName(item.status);
+    const like = document.createElement('button');
+    like.className = 'icon-button';
+    like.type = 'button';
+    like.dataset.focus = item.id + ':like';
+    like.textContent = item.rating === 1 ? '♥' : '♡';
+    like.setAttribute('aria-label', t(item.rating === 1 ? 'like.remove' : 'like.add', title.textContent));
+    like.setAttribute('aria-pressed', String(item.rating === 1));
+    like.addEventListener('click', () => toggleLike(item, like));
+    extra.append(label);
+    if (downloadable.has(item.status) && Number(item.seconds) > 0) {
+      const downloads = document.createElement('span');
+      downloads.className = 'downloads';
+      for (const format of ['mp3', 'flac']) {
+        const link = document.createElement('a');
+        link.className = 'secondary';
+        link.dataset.focus = item.id + ':' + format;
+        link.download = '';
+        link.textContent = format.toUpperCase();
+        setDownload(link, item.id, item.title, format);
+        downloads.append(link);
+      }
+      extra.append(downloads);
+    }
+    extra.append(like);
+    line.append(select, extra);
+    fragment.append(line);
+  }
+  list.replaceChildren(fragment);
+  if (focus) [...list.querySelectorAll('[data-focus]')].find(control => control.dataset.focus === focus)?.focus({ preventScroll: true });
+}
+
+function renderDetail() {
+  const selection = state.selected;
+  byId('detail').hidden = !selection || !state.detailVisible;
+  if (!selection) return;
+  const { item, options, meta, status, frames, score, stage } = selection;
+  const title = item.title || options.caption || t('untitled');
+  const label = statusName(status) || status;
+  setText(byId('detail-title'), title);
+  setText(byId('detail-status'), label);
+  setText(byId('detail-caption'), options.caption || item.caption || '');
+  const duration = Math.max(frames / sampleRate, Number(item.seconds) || 0);
+  const metadata = [
+    [t('meta.length'), duration ? clock(duration) : undefined],
+    ['BPM', meta.bpm || options.bpm], [t('meta.key'), meta.keyscale || options.keyscale],
+    ['Seed', options.seed ?? item.seed]
+  ];
+  const metaList = document.createDocumentFragment();
+  for (const [labelText, value] of metadata) {
+    if (value === undefined || value === null || value === '') continue;
+    const pair = document.createElement('div'), labelNode = document.createElement('dt'), data = document.createElement('dd');
+    labelNode.textContent = labelText;
+    data.textContent = value;
+    pair.append(labelNode, data);
+    metaList.append(pair);
+  }
+  byId('detail-meta').replaceChildren(metaList);
+
+  const active = running.has(status);
+  byId('progress-box').hidden = !active;
+  const estimated = Number(meta.duration || options.duration) || 0;
+  const progress = byId('generation-progress');
+  if (estimated && duration) progress.value = Math.min(duration / estimated, .99);
+  else progress.removeAttribute('value');
+  setText(byId('generation-text'), duration ? t('audio.available', clock(duration)) : (stage ? t('stage.' + stage) : label));
+  byId('pause-job').hidden = status !== 'running';
+  byId('resume-job').hidden = status !== 'paused';
+  byId('stop-job').hidden = !active && status !== 'paused';
+
+  const favored = item.rating === 1;
+  setText(byId('like-song'), t(favored ? 'favourite.on' : 'favourite.off'));
+  byId('like-song').setAttribute('aria-pressed', String(favored));
+  const rendered = duration > 0 && downloadable.has(status);
+  const downloads = byId('download-control');
+  downloads.hidden = !rendered;
+  if (rendered) {
+    for (const link of downloads.querySelectorAll('[data-download-format]')) {
+      setDownload(link, selection.id, title, link.dataset.downloadFormat);
+    }
+  }
+  byId('retake-fold').hidden = duration < 2 || active || status === 'failed';
+  if (!byId('retake-fold').hidden) {
+    const maximum = Math.max(1, Math.floor(duration - .5));
+    const cut = byId('cut');
+    cut.max = maximum;
+    if (!cut.value) cut.value = Math.max(1, Math.min(30, Math.floor(duration / 2)));
+  }
+  byId('score-fold').hidden = !score;
+  if (score && !selection.scoreEdited && byId('track-score').value !== score) byId('track-score').value = score;
+  if (document.activeElement !== byId('track-name') && !byId('rename-fold').open) byId('track-name').value = title;
+  notify('track-error', selection.error || '', true);
+  workspace.paintSelection(selection);
+  renderPlayer();
+}
+
+function setDownload(link, id, title, format) {
+  const name = title || 'Frequenza';
+  const query = new URLSearchParams({ download: name });
+  link.href = route(id, format) + '?' + query;
+  link.setAttribute('aria-label', t('download.aria', name, format.toUpperCase()));
+}
+
+function applyDetails(selection, result) {
+  selection.item = { ...selection.item, ...(result.song || {}) };
+  selection.options = { ...selection.options, ...(result.options || {}) };
+  selection.status = result.status || selection.status;
+  selection.score ||= selection.options.score || '';
+}
+
+function applyEvent(selection, event) {
+  selection.sequence = Math.max(selection.sequence, Number(event.seq) || 0);
+  if (event.event === 'metadata') selection.meta = { ...selection.meta, ...event.metadata };
+  if (event.event === 'audio') selection.frames = Math.max(selection.frames, Number(event.end) || 0);
+  if (event.event === 'status') selection.frames = Math.max(selection.frames, Number(event.samples) || 0);
+  if (event.event === 'abc_final' || event.event === 'abc') selection.score = event.text || selection.score;
+  if (event.event === 'error') selection.error = event.message || t('error.generation');
+  if (event.event === 'lm_progress') {
+    selection.stage = ['plan', 'abc', 'music'].includes(event.stage) ? event.stage : '';
+  }
+}
+
+async function follow(selection) {
+  if (!selection || selection.polling || selection.done || !state.health.connected) return;
+  selection.polling = true;
+  try {
+    let events;
+    do {
+      events = await request(route(selection.id, 'events') + '?since=' + selection.sequence);
+      if (state.selected !== selection) return;
+      for (const event of events.events || []) applyEvent(selection, event);
+      selection.status = events.status || selection.status;
+    } while (events.events?.length === 256);
+    selection.done = !running.has(selection.status) && selection.status !== 'paused';
+    renderDetail();
+  } catch (error) {
+    if (state.selected === selection && state.health.connected) {
+      selection.error ||= error.message;
+      renderDetail();
+    }
+  } finally {
+    selection.polling = false;
+  }
+}
+
+async function selectSong(item, result) {
+  if (result && byId('library').hidden) switchDesk('both');
+  if (state.selected?.id === item.id && !result) {
+    state.detailVisible = true;
+    renderDetail();
+    return;
+  }
+  closeLive(false);
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  state.offset = 0;
+  const selection = {
+    id: item.id, item, options: {}, meta: {}, status: item.status || 'queued', sequence: 0,
+    frames: 0, score: '', stage: '', error: '', scoreEdited: false, polling: false, done: false
+  };
+  state.selected = selection;
+  state.detailVisible = true;
+  byId('cut').value = '';
+  byId('rename-fold').open = false;
+  byId('score-fold').open = false;
+  byId('track-score').value = '';
+  byId('retake-fold').open = false;
+  renderLibrary();
+  renderDetail();
+  try {
+    const data = result || await request(route(item.id));
+    if (state.selected !== selection) return;
+    applyDetails(selection, data);
+    renderDetail();
+    await follow(selection);
+  } catch (error) {
+    if (state.selected === selection) {
+      selection.error = error.message;
+      renderDetail();
+    }
+  }
+}
+
+function payloadFromForm() {
+  const caption = byId('caption').value.trim();
+  if (!caption) throw new Error(t('form.caption'));
+  const instrumental = form.elements.mode.value === 'instrumental';
+  const lyrics = instrumental ? '' : byId('lyrics').value.trim();
+  if (!instrumental && !lyrics) throw new Error(t('form.lyrics'));
+  const body = {
+    caption, lyrics, batch: Number(byId('batch').value),
+    abc: byId('abc').checked, streaming: byId('streaming').checked
+  };
+  const title = byId('song-title').value.trim();
+  if (title) body.title = title;
+  const projectId = workspace.activeId();
+  if (projectId) body.project_id = projectId;
+  const duration = byId('duration').value;
+  if (duration) body.duration = Number(duration === 'custom' ? byId('custom-duration').value : duration);
+  for (const id of ['bpm', 'seed', 'timesignature']) {
+    if (byId(id).value !== '') body[id] = Number(byId(id).value);
+  }
+  for (const id of ['keyscale', 'score']) {
+    if (byId(id).value.trim()) body[id] = byId(id).value.trim();
+  }
+  return body;
+}
+
+async function generate(event) {
+  event.preventDefault();
+  if (state.submitting || state.health.readiness !== 'ready') return;
+  try {
+    const body = payloadFromForm();
+    state.submitting = true;
+    updateForm();
+    notify('form-message', t('form.sending'));
+    const result = await request('/api/sessions', body);
+    if (!result.id) throw new Error(t('form.no-session'));
+    const count = result.batch?.length || 1;
+    const message = count === 1 ? t('form.sent.one') : t('form.sent.many', count);
+    const warning = [result.title_warning, result.project_warning].filter(Boolean).join(' ');
+    notify('form-message', warning || message, Boolean(warning));
+    if (body.project_id) await workspace.refresh({ notify: false }).catch(() => {});
+    state.filter = 'all';
+    byId('search').value = '';
+    setFilterButtons();
+    await selectSong({ id: result.id, status: result.status, ...result.song }, result);
+    await loadLibrary();
+  } catch (error) {
+    notify('form-message', error.message, true);
+  } finally {
+    state.submitting = false;
+    updateForm();
+  }
+}
+
+function setFilterButtons() {
+  byId('library').querySelectorAll('[data-filter]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
+  });
+}
+
+function reuseSettings(selection, scoreOverride) {
+  const { options, item } = selection;
+  byId('song-title').value = (item.title || '').slice(0, 170);
+  setMode(options.lyrics ? 'song' : 'instrumental');
+  for (const id of ['caption', 'lyrics', 'bpm', 'keyscale', 'seed', 'timesignature', 'score']) {
+    byId(id).value = options[id] ?? (id === 'caption' ? item.caption : '') ?? '';
+  }
+  byId('batch').value = '1';
+  byId('abc').checked = Boolean(options.abc);
+  byId('streaming').checked = options.streaming !== false;
+  if (options.duration) {
+    const seconds = String(Math.max(5, Math.min(600, Math.round(options.duration))));
+    byId('duration').value = seconds;
+    if (!byId('duration').value) {
+      byId('duration').value = 'custom';
+      byId('custom-duration').value = seconds;
+    }
+  } else byId('duration').value = '';
+  if (scoreOverride !== undefined) {
+    byId('score').value = scoreOverride;
+    byId('abc').checked = true;
+    byId('advanced').open = true;
+  }
+  updateForm();
+  saveDraft();
+  focusComposer();
+}
+
+async function songAction(action, body, button) {
+  const selection = state.selected;
+  if (!selection || button.disabled) return;
+  button.disabled = true;
+  selection.error = '';
+  try {
+    const result = await request(route(selection.id, action), body);
+    if (state.selected === selection) {
+      if (action === 'retake') {
+        if (result.project_warning) notify('form-message', result.project_warning, true);
+        await workspace.refresh({ notify: false }).catch(() => {});
+        await selectSong({ id: result.id, status: result.status, ...result.song }, result);
+      } else {
+        if (action === 'song') selection.item = { ...selection.item, ...result };
+        else applyDetails(selection, result);
+        selection.done = false;
+        renderDetail();
+        await follow(selection);
+      }
+    }
+    await loadLibrary();
+  } catch (error) {
+    selection.error = error.message;
+    if (state.selected === selection) renderDetail();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function toggleLike(item, button) {
+  button.disabled = true;
+  const rating = item.rating === 1 ? 0 : 1;
+  try {
+    const result = await request(route(item.id, 'song'), { rating });
+    item.rating = rating;
+    if (state.selected?.id === item.id) {
+      state.selected.item = { ...state.selected.item, ...result, rating };
+      renderDetail();
+    }
+    await loadLibrary();
+  } catch (error) {
+    notify('form-message', error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+const playButton = byId('play');
+const seek = byId('seek');
+const playing = () => Boolean(state.live) || !audio.paused;
+const readyAudio = item => item.seconds > 0 && !running.has(item.status);
+
+function neighboringTrack(step) {
+  const list = orderedSongs();
+  const index = list.findIndex(item => item.id === state.selected?.id);
+  if (index < 0) return undefined;
+  for (let i = index + step; i >= 0 && i < list.length; i += step) {
+    if (readyAudio(list[i])) return list[i];
+  }
+}
+
+function livePosition(live) {
+  const current = state.context.currentTime;
+  const part = live.parts.find(segment => segment.time + segment.seconds > current);
+  if (!part) return live.cursor / sampleRate;
+  return part.start / sampleRate + Math.max(0, current - part.time);
+}
+
+function closeLive(remember = true) {
+  const live = state.live;
+  if (!live) return;
+  if (remember) state.offset = livePosition(live);
+  state.live = null;
+  live.abort.abort();
+  clearTimeout(live.timer);
+  for (const part of live.parts) part.node.stop();
+}
+
+function renderPlayer() {
+  const selection = state.selected;
+  const active = selection && running.has(selection.status);
+  const duration = selection ? Math.max(selection.frames / sampleRate, Number(selection.item.seconds) || 0) : 0;
+  const total = audio.src && Number.isFinite(audio.duration) ? audio.duration : duration;
+  const current = state.live ? livePosition(state.live) : audio.src ? audio.currentTime : state.offset;
+  setText(byId('player-title'), selection?.item.title || selection?.options.caption || t('player.none'));
+  byId('player-art').dataset.tone = selection ? String((parseInt(selection.id.slice(-2), 16) || 0) % 4) : '0';
+  setText(byId('player-state'), state.live ? t(duration > current ? 'player.live' : 'player.waiting')
+    : active ? t('player.preview')
+    : selection ? statusName(selection.status) : t('player.select'));
+  const isPlaying = playing();
+  setText(playButton, isPlaying ? 'Ⅱ' : '▶');
+  playButton.setAttribute('aria-label', t(isPlaying ? 'player.pause' : 'player.play'));
+  playButton.disabled = !selection || (!active && !duration);
+  byId('previous').disabled = !neighboringTrack(-1);
+  byId('next').disabled = !neighboringTrack(1);
+  seek.max = Math.max(1, total);
+  if (document.activeElement !== seek || !seek.matches(':active')) seek.value = Math.min(current, Math.max(1, total));
+  seek.disabled = !selection || !total || Boolean(active || state.live);
+  setText(byId('time'), clock(current));
+  setText(byId('total'), clock(total));
+  workspace.position(current);
+}
+
+async function pumpLive(live) {
+  try {
+    const selection = state.selected;
+    if (live !== state.live || live.id !== selection?.id) return;
+    const now = state.context.currentTime;
+    live.parts = live.parts.filter(part => part.time + part.seconds > now);
+    while (live.cursor < selection.frames && live.next - state.context.currentTime < 6) {
+      const start = live.cursor;
+      const end = Math.min(start + sampleRate * 4, selection.frames);
+      const query = new URLSearchParams({ start, end, mix: 'preview' });
+      const response = await fetch(route(live.id, 'pcm') + '?' + query, { signal: live.abort.signal });
+      if (!response.ok) throw new Error(t('error.preview'));
+      const bytes = await response.arrayBuffer();
+      if (live !== state.live) return;
+      if (bytes.byteLength !== (end - start) * 8) throw new Error(t('error.range'));
+      const pcm = new Float32Array(bytes);
+      const buffer = state.context.createBuffer(2, end - start, sampleRate);
+      for (let channel = 0; channel < 2; channel++) {
+        const samples = buffer.getChannelData(channel);
+        for (let i = 0; i < samples.length; i++) samples[i] = pcm[i * 2 + channel];
+      }
+      const node = state.context.createBufferSource();
+      node.buffer = buffer;
+      node.connect(state.gain);
+      node.addEventListener('ended', () => node.disconnect(), { once: true });
+      const time = Math.max(live.next, state.context.currentTime + .04);
+      node.start(time);
+      live.parts.push({ node, time, start, seconds: buffer.duration });
+      live.next = time + buffer.duration;
+      live.cursor = end;
+    }
+    if (!running.has(selection.status) && live.cursor >= selection.frames && !live.parts.length) {
+      closeLive(false);
+      state.offset = 0;
+      renderPlayer();
+      return;
+    }
+    renderPlayer();
+    live.timer = setTimeout(() => pumpLive(live), 240);
+  } catch (error) {
+    if (live === state.live) {
+      closeLive();
+      state.selected.error = error.message;
+      renderDetail();
+    }
+  }
+}
+
+async function playSelected() {
+  const selection = state.selected;
+  if (!selection) return;
+  try {
+    if (running.has(selection.status)) {
+      state.context ||= new AudioContext();
+      await state.context.resume();
+      if (state.selected !== selection || state.live) return;
+      if (!state.gain) {
+        state.gain = state.context.createGain();
+        state.gain.connect(state.context.destination);
+      }
+      state.gain.gain.value = Number(byId('volume').value);
+      const live = {
+        id: selection.id, cursor: Math.floor(state.offset * sampleRate),
+        next: state.context.currentTime, parts: [], abort: new AbortController()
+      };
+      state.live = live;
+      renderPlayer();
+      void pumpLive(live);
+    } else {
+      prepareAudio(selection);
+      await audio.play();
+    }
+  } catch (error) {
+    if (selection === state.selected) {
+      selection.error = error.message;
+      renderDetail();
+    }
+  }
+}
+
+function prepareAudio(selection) {
+  if (audio.getAttribute('src')) return;
+  const desired = state.offset;
+  audio.src = route(selection.id, 'flac');
+  if (desired > 0) {
+    audio.addEventListener('loadedmetadata', () => {
+      if (selection === state.selected) audio.currentTime = Math.min(desired, audio.duration || desired);
+    }, { once: true });
+  }
+}
+
+function togglePlayback() {
+  if (state.live) closeLive();
+  else if (!audio.paused) audio.pause();
+  else void playSelected();
+  renderPlayer();
+}
+
+async function goTrack(step) {
+  const item = neighboringTrack(step);
+  if (!item) return;
+  const continuePlaying = playing();
+  await selectSong(item);
+  if (continuePlaying && state.selected?.id === item.id) await playSelected();
+}
+
+let searchTimer;
+form.addEventListener('input', () => { updateForm(); saveDraft(); });
+form.addEventListener('submit', generate);
+byId('clear-form').addEventListener('click', () => {
+  form.reset();
+  byId('advanced').open = false;
+  updateForm();
+  saveDraft();
+  notify('form-message', '');
+});
+byId('lyrics-template').addEventListener('click', () => {
+  const lyrics = byId('lyrics');
+  const skeleton = '[Verse]\n\n[Chorus]\n\n[Verse]\n\n[Chorus]\n\n[Bridge]\n\n[Chorus]\n';
+  lyrics.value = (lyrics.value.trim() ? lyrics.value.trimEnd() + '\n\n' : '') + skeleton;
+  lyrics.focus();
+  saveDraft();
+});
+document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => loadPreset(button.dataset.preset)));
+byId('example').addEventListener('click', () => {
+  loadPreset('indie');
+  byId('duration').value = '30';
+  byId('batch').value = '1';
+  saveDraft();
+});
+byId('search').addEventListener('input', () => {
+  state.pageSize = 20;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadLibrary({ userAction: true }), 230);
+});
+document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => {
+  state.filter = button.dataset.filter;
+  state.pageSize = 20;
+  setFilterButtons();
+  void loadLibrary({ userAction: true });
+}));
+byId('refresh').addEventListener('click', async () => { await refreshHealth(); await loadLibrary({ userAction: true }); });
+byId('more').addEventListener('click', () => { state.pageSize += 20; void loadLibrary({ userAction: true }); });
+byId('close-detail').addEventListener('click', () => { state.detailVisible = false; renderDetail(); });
+byId('reuse').addEventListener('click', () => { if (state.selected) reuseSettings(state.selected); });
+byId('pause-job').addEventListener('click', event => songAction('pause', {}, event.currentTarget));
+byId('resume-job').addEventListener('click', event => songAction('resume', {}, event.currentTarget));
+byId('stop-job').addEventListener('click', event => songAction('stop', {}, event.currentTarget));
+byId('like-song').addEventListener('click', event => { if (state.selected) void toggleLike(state.selected.item, event.currentTarget); });
+byId('rename-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const title = byId('track-name').value.trim();
+  if (title) void songAction('song', { title }, event.submitter || event.currentTarget.querySelector('button'));
+});
+byId('retake-form').addEventListener('submit', event => {
+  event.preventDefault();
+  void songAction('retake', { seconds: Number(byId('cut').value) }, event.submitter || event.currentTarget.querySelector('button'));
+});
+byId('track-score').addEventListener('input', () => { if (state.selected) state.selected.scoreEdited = true; });
+byId('copy-score').addEventListener('click', async () => {
+  const score = byId('track-score');
+  try {
+    await navigator.clipboard.writeText(score.value);
+    setText(byId('copy-score'), t('copied'));
+    setTimeout(() => setText(byId('copy-score'), t('copy')), 1200);
+  } catch {
+    score.focus();
+    score.select();
+  }
+});
+byId('reuse-score').addEventListener('click', () => { if (state.selected) reuseSettings(state.selected, byId('track-score').value); });
+playButton.addEventListener('click', togglePlayback);
+byId('previous').addEventListener('click', () => goTrack(-1));
+byId('next').addEventListener('click', () => goTrack(1));
+seek.addEventListener('input', () => {
+  const selection = state.selected;
+  if (!selection || running.has(selection.status)) return;
+  state.offset = Number(seek.value);
+  if (audio.src && Number.isFinite(audio.duration)) audio.currentTime = Math.min(state.offset, audio.duration);
+  else prepareAudio(selection);
+  setText(byId('time'), clock(state.offset));
+});
+byId('volume').addEventListener('input', event => {
+  audio.volume = Number(event.currentTarget.value);
+  if (state.gain) state.gain.gain.value = audio.volume;
+});
+for (const name of ['loadedmetadata', 'timeupdate', 'pause', 'play', 'ended']) audio.addEventListener(name, renderPlayer);
+audio.addEventListener('error', () => {
+  if (state.selected && audio.getAttribute('src')) {
+    state.selected.error = t('error.audio');
+    renderDetail();
+  }
+});
+
+function playerPosition() {
+  return state.live ? livePosition(state.live) : audio.src ? audio.currentTime : state.offset;
+}
+
+function seekMain(seconds) {
+  const selection = state.selected;
+  if (!selection || running.has(selection.status)) return;
+  closeLive(false);
+  state.offset = seconds;
+  if (!audio.getAttribute('src')) prepareAudio(selection);
+  else if (audio.readyState >= 1) audio.currentTime = Math.min(seconds, audio.duration || seconds);
+  else audio.addEventListener('loadedmetadata', () => {
+    if (state.selected === selection) audio.currentTime = Math.min(state.offset, audio.duration || state.offset);
+  }, { once: true });
+  renderPlayer();
+}
+
+function canCut(seconds) {
+  const selection = state.selected;
+  return Boolean(selection && !byId('retake-fold').hidden && seconds >= 1 && seconds <= Number(byId('cut').max));
+}
+
+const workspace = mountWorkspace({
+  request, route, clock,
+  announce: (message, failed) => notify('form-message', message, failed),
+  selection: () => state.selected,
+  draft: composerDraft,
+  fillDraft: draft => { applyComposerDraft(draft); updateForm(); saveDraft(); focusComposer(); },
+  changed: resetPage => {
+    if (resetPage) state.pageSize = 20;
+    renderDetail();
+    void loadLibrary();
+  },
+  position: playerPosition,
+  volume: () => audio.volume,
+  pause: () => { closeLive(); audio.pause(); renderPlayer(); },
+  seek: seekMain,
+  canCut,
+  cut: seconds => {
+    if (!canCut(seconds)) return;
+    const field = byId('cut');
+    field.value = seconds.toFixed(2);
+    byId('retake-fold').open = true;
+    field.focus();
+  }
+});
+
+audio.volume = Number(byId('volume').value);
+restoreDraft();
+updateForm();
+renderPlayer();
+let healthTick = 0;
+async function tick() {
+  if (healthTick++ % 3 === 0) {
+    await refreshHealth();
+    await loadLibrary();
+  }
+  await follow(state.selected);
+  setTimeout(tick, 1000);
+}
+void workspace.init();
+void tick();
+
+function orderedSongs() {
+  const songs = state.songs.filter(item => state.filter === 'all' || item.rating === 1);
+  if (byId('sort').value === 'title') songs.sort((a,b) => (a.title || '').localeCompare(b.title || '', currentLanguage(), { numeric: true }));
+  if (byId('sort').value === 'length') songs.sort((a,b) => (b.seconds || 0)-(a.seconds || 0));
+  return songs;
+}
+byId('sort').onchange = () => { renderLibrary(); renderPlayer(); };
+function switchDesk(view) {
+  document.body.dataset.view = view;
+  document.querySelectorAll('.desk button[data-view]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.view===view)));
+  byId('create').hidden = view === 'listen';
+  byId('library').hidden = view === 'write';
+}
+document.querySelectorAll('.desk button[data-view]').forEach(button => button.onclick = () => switchDesk(button.dataset.view));
+document.querySelectorAll('.topbar a[href^="#"]').forEach(link => link.addEventListener('click',()=>switchDesk('both')));
+byId('create').addEventListener('focusin', () => { if (byId('create').hidden) switchDesk('both'); });
+document.querySelectorAll('[data-part]').forEach(button => button.onclick = () => {
+  const area = byId('lyrics');
+  const at = area.selectionStart;
+  const before = area.value.slice(0,at);
+  const insert = (before && !before.endsWith('\n') ? '\n' : '')+'['+button.dataset.part+']\n';
+  if (area.value.length+insert.length > area.maxLength) return;
+  area.setRangeText(insert,at,at,'end');
+  area.focus();
+  area.dispatchEvent(new Event('input',{bubbles:true}));
+});
+
+const chooser = byId('choose-adapter'), strength = byId('strength'), upload = byId('upload-adapter');
+const applyAdapter = byId('apply-adapter'), prepareAdapter = byId('prepare-adapter'), feedback = byId('loader-result');
+const autoTrigger = byId('auto-trigger');
+let loras = {}, adapterInUse = null, adapterNext = null, adaptersAvailable = true;
+
+// Under the description: which LoRA the engine is running and whether its trigger word is being added.
+function showTriggerNote() {
+  const used = adapterInUse, line = byId('trigger-note');
+  line.hidden = !used?.trigger;
+  if (used?.trigger) line.textContent = t(used.auto === false ? 'lora.note.off' : 'lora.note.on', used.name, used.scale, used.trigger);
+}
+function showScale() {
+  const lora = loras[chooser.value];
+  byId('lora-help').hidden = !lora;
+  if (lora) byId('lora-help').textContent = t('lora.help', lora.rank, lora.mb)
+    + (lora.trigger ? t('lora.help.trigger', lora.trigger) : '') + t('lora.help.strength');
+  byId('auto-trigger-row').hidden = !lora?.trigger;
+  strength.disabled = !chooser.value;
+  byId('scale-label').textContent = chooser.value ? Number(strength.value).toFixed(2) : '—';
+}
+function showApplied() {
+  const label = choice => choice ? choice.name + ' × ' + choice.scale : t('lora.base');
+  byId('applied').textContent = adaptersAvailable ? t('lora.applied', label(adapterInUse), label(adapterNext)) : t('lora.unavailable');
+  chooser.options[0].textContent = t('lora.base.option');
+}
+chooser.onchange = () => { strength.value = 1; showScale(); };
+strength.oninput = showScale;
+async function loadAdapters(selected) {
+  const data = await request('/studio/adapters');
+  loras = data.loras || {};
+  adapterInUse = data.current;
+  adapterNext = data.next;
+  adaptersAvailable = data.available !== false;
+  chooser.replaceChildren(new Option(t('lora.base.option'), ''), ...Object.keys(loras).sort().map(name => new Option(name, name)));
+  showTriggerNote();
+  chooser.value = selected ?? data.next?.name ?? '';
+  autoTrigger.checked = (chooser.value && chooser.value === data.current?.name ? data.current.auto : data.next?.auto) !== false;
+  strength.value = selected ? 1 : data.next?.scale ?? 1;
+  showScale();
+  showApplied();
+  applyAdapter.disabled = prepareAdapter.disabled = !adaptersAvailable;
+  if (data.busy) feedback.textContent = t('lora.busy');
+}
+async function adapterTask(task) {
+  applyAdapter.disabled = prepareAdapter.disabled = upload.disabled = chooser.disabled = true;
+  feedback.textContent = '';
+  try { await task(); }
+  catch (error) { feedback.textContent = error.message; }
+  finally {
+    upload.disabled = chooser.disabled = false;
+    applyAdapter.disabled = prepareAdapter.disabled = !adaptersAvailable;
+    upload.value = '';
+  }
+}
+async function sendAdapter(query, body, type) {
+  const response = await fetch('/studio/adapters' + query, {
+    method: 'POST', headers: { 'X-Studio': 'adapters', 'Content-Type': type, ...languageHeader() }, body
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || t('lora.error'));
+  return result;
+}
+const adapterChoice = () => JSON.stringify({ name: chooser.value, scale: Number(strength.value), auto: autoTrigger.checked });
+byId('load-lora').onclick = () => {
+  byId('loader').showModal();
+  if (!chooser.disabled) adapterTask(() => loadAdapters());
+};
+byId('loader-close').onclick = () => byId('loader').close();
+autoTrigger.onchange = () => {
+  if (!adapterInUse || chooser.value !== adapterInUse.name) return;   // for another LoRA the choice is sent when it is applied
+  adapterTask(async () => {
+    await sendAdapter('?trigger=' + (autoTrigger.checked ? 'on' : 'off'), '{}', 'application/json');
+    await loadAdapters();
+    feedback.textContent = t(autoTrigger.checked ? 'lora.trigger.on' : 'lora.trigger.off');
+  });
+};
+request('/studio/adapters').then(data => { adapterInUse = data.current; showTriggerNote(); }).catch(() => {});
+upload.onchange = () => adapterTask(async () => {
+  const file = upload.files[0];
+  if (!file) return;
+  if (file.size > 700000000 || !file.name.endsWith('.safetensors')) throw new Error(t('lora.file'));
+  feedback.textContent = t('lora.importing');
+  const name = file.name.slice(0, -12).replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^[_-]+/, '').slice(0, 60);
+  const result = await sendAdapter('?import=' + encodeURIComponent(name), file, 'application/octet-stream');
+  await loadAdapters(result.name);
+  feedback.textContent = t('lora.imported');
+});
+prepareAdapter.onclick = () => adapterTask(async () => {
+  feedback.textContent = t('lora.preparing');
+  await sendAdapter('', adapterChoice(), 'application/json');
+  await loadAdapters();
+  feedback.textContent = t('lora.saved');
+});
+applyAdapter.onclick = () => {
+  if (!confirm(t('lora.confirm'))) return;
+  adapterTask(async () => {
+    feedback.textContent = t('lora.merging');
+    await sendAdapter('', adapterChoice(), 'application/json');
+    feedback.textContent = t('lora.restarting');
+    await sendAdapter('?restart', '{}', 'application/json');
+    await loadAdapters();
+    feedback.textContent = t('lora.done', chooser.value ? chooser.value + ' × ' + Number(strength.value).toFixed(2) : t('lora.base'));
+  });
+};
+
+// Language: fixed texts are translated by i18n.js; everything painted from here is painted again.
+const languagePicker = byId('language');
+languagePicker.value = currentLanguage();
+languagePicker.onchange = () => setLanguage(languagePicker.value);
+onLanguage(() => {
+  state.signature = '';
+  updateForm();
+  paintHealth();
+  renderLibrary();
+  renderDetail();
+  renderPlayer();
+  showTriggerNote();
+  showScale();
+  showApplied();
+  workspace.relabel();
+});
+translatePage();

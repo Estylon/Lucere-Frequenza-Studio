@@ -1,0 +1,10 @@
+# Made on your computer: the engine, the model weights, your songs, projects and LoRAs
+app/.engine/
+app/models/
+app/data/
+# Pinokio
+logs/
+cache/
+ENVIRONMENT
+node_modules/
+.DS_Store

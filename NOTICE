@@ -1,0 +1,19 @@
+Lucere Frequenza Studio
+Copyright 2026 Lucere
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It is a local interface for ACE Music V1 Flash (https://acemusic.ai), which is
+not included. The installer downloads the official engine (acemusic) from the
+ACE-Music/ACE-Music-V1-Flash releases on GitHub and lets that engine download
+the model weights. ACE Music V1 Flash is licensed under the ACE Music v1 Flash
+Community License Agreement, Copyright © 2026 TimeDomain, Inc. All Rights
+Reserved. A language model with a LoRA merged in, as built by "Load LoRA", is a
+Model Derivative under that agreement.
+
+This is an independent community project. It is not made or endorsed by the
+makers of ACE Music.
+
+The LoRA file layout read by "Load LoRA" is the one of the
+ACE-Music-v1-Flash-LM-HoppouAI-LoRA release by HoppouAI, also written by
+Lucere AFV1 Trainer (https://github.com/Estylon/Lucere-AFV1-Trainer).

@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141119">
+  <title>Lucere Frequenza Studio</title>
+  <link rel="icon" href="/mark.png">
+  <link rel="stylesheet" href="/studio.css">
+  <script type="module" src="/studio.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topinner">
+      <a class="brand" href="#create">
+        <img src="/mark.png" alt="" width="34" height="34">
+        <span>Frequenza<span class="brand-sub">STUDIO</span></span>
+      </a>
+      <nav aria-label="Studio">
+        <a href="#create" data-i18n="nav.create">Create</a>
+        <a href="#library" data-i18n="nav.library">Library</a>
+      </nav>
+      <div class="engine-state" id="engine-state" data-state="warming" role="status"><i></i><span id="engine-label" data-i18n="engine.connecting">Connecting to the engine</span></div>
+      <label class="language"><span class="visually-hidden" data-i18n="lang.label">Language</span><select id="language"><option value="en">English</option><option value="it">Italiano</option></select></label>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <div>
+        <h1 data-i18n="intro.title">Write your music<span>.</span></h1>
+        <p data-i18n="intro.sub">Start from an idea, listen to the variations and keep the tracks that work.</p>
+      </div>
+      <div class="model"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><div><strong>V1 Flash</strong><a href="https://acemusic.ai/" target="_blank" rel="noopener noreferrer">ACE Music ↗</a></div></div>
+    </div>
+
+    <section class="project-bar" aria-label="Music projects" data-i18n-attr="aria-label:project.aria">
+      <label class="project-picker" data-i18n="project.label">Project<select id="project-scope"><option value="">All songs</option></select></label>
+      <button type="button" class="secondary" id="project-new" data-i18n="project.new">New project</button>
+      <div id="project-actions" class="actions" hidden>
+        <button type="button" class="secondary" id="project-edit" data-i18n="project.details">Details and cover</button>
+        <button type="button" class="secondary" id="project-save-draft" data-i18n="project.save-draft">Save draft</button>
+        <button type="button" class="secondary" id="project-load-draft" data-i18n="project.load-draft">Load draft</button>
+      </div>
+      <p class="form-message" id="project-feedback" role="status" hidden></p>
+    </section>
+
+    <div class="desk">
+      <div class="segmented compact" aria-label="Studio view" data-i18n-attr="aria-label:view.aria">
+        <button data-view="both" aria-pressed="true">Studio</button>
+        <button data-view="write" aria-pressed="false" data-i18n="view.write">Writing</button>
+        <button data-view="listen" aria-pressed="false" data-i18n="view.listen">Listening</button>
+      </div>
+      <button class="secondary" id="load-lora" data-i18n="lora.open">Load LoRA</button>
+    </div>
+    <div class="workspace">
+      <section id="create" class="card composer" aria-labelledby="composer-title">
+        <div class="section-head"><h2 id="composer-title" data-i18n="composer.title">Composition</h2><button class="quiet" type="button" id="clear-form" data-i18n="composer.clear">Clear</button></div>
+        <details class="advanced preset-panel">
+          <summary data-i18n="preset.summary">My presets</summary>
+          <div class="workspace-inline">
+            <label class="visually-hidden" for="preset-picker" data-i18n="preset.saved">Saved presets</label>
+            <select id="preset-picker"><option value="">Choose a preset</option></select>
+            <button type="button" class="secondary" id="preset-load" disabled data-i18n="preset.load">Load</button>
+            <button type="button" class="quiet" id="preset-remove" disabled data-i18n="preset.remove">Remove</button>
+          </div>
+          <form id="preset-form" class="workspace-inline">
+            <label class="visually-hidden" for="preset-name" data-i18n="preset.name">Preset name</label>
+            <input id="preset-name" maxlength="100" placeholder="Preset name" required data-i18n-attr="placeholder:preset.name">
+            <button type="submit" class="secondary" id="preset-save">Save preset</button>
+          </form>
+        </details>
+        <form id="song-form">
+          <div class="segmented mode" aria-label="Song type" data-i18n-attr="aria-label:mode.aria">
+            <label><input type="radio" name="mode" value="song" checked><span data-i18n="mode.song">♪ With lyrics</span></label>
+            <label><input type="radio" name="mode" value="instrumental"><span data-i18n="mode.instrumental">≋ Instrumental</span></label>
+          </div>
+          <label class="field" data-i18n="title.label">Song title<input type="text" id="song-title" name="title" maxlength="170" placeholder="Optional, e.g. Paper Lanterns" data-i18n-attr="placeholder:title.placeholder"></label>
+          <div class="field">
+            <div class="field-head"><label for="caption" data-i18n="caption.label">Music description</label><span id="caption-count">0 / 1500</span></div>
+            <textarea id="caption" name="caption" rows="4" required maxlength="1500" placeholder="Indie pop, clean guitars, a close vocal and a chorus that opens up…" data-i18n-attr="placeholder:caption.placeholder"></textarea>
+            <p class="check" id="trigger-note" hidden></p>
+            <div class="suggestions" aria-label="Ideas for the description" data-i18n-attr="aria-label:hints.aria">
+              <button type="button" data-preset="indie">Indie pop</button>
+              <button type="button" data-preset="cinema" data-i18n="hint.cinema">Cinematic</button>
+              <button type="button" data-preset="lofi">Lo-fi</button>
+            </div>
+          </div>
+          <div class="field" id="lyrics-field">
+            <div class="field-head"><label for="lyrics" data-i18n="lyrics.label">Lyrics</label><button type="button" class="quiet" id="lyrics-template" data-i18n="lyrics.template">Insert structure</button></div>
+            <div class="tags" aria-label="Insert a section" data-i18n-attr="aria-label:parts.aria">
+              <button type="button" data-part="Verse" data-i18n="part.verse">+ Verse</button>
+              <button type="button" data-part="Pre-Chorus">+ Pre</button>
+              <button type="button" data-part="Chorus" data-i18n="part.chorus">+ Chorus</button>
+              <button type="button" data-part="Bridge" data-i18n="part.bridge">+ Bridge</button>
+              <button type="button" data-part="Outro" data-i18n="part.outro">+ Outro</button>
+            </div>
+            <textarea id="lyrics" name="lyrics" rows="5" maxlength="16000" placeholder="[Verse]&#10;Write the lyrics here…&#10;&#10;[Chorus]" data-i18n-attr="placeholder:lyrics.placeholder"></textarea><span id="meter-text"></span>
+          </div>
+          <div class="form-pair">
+            <label class="field" data-i18n="duration.label">Length<select id="duration" name="duration"><option value="" data-i18n="duration.auto">Automatic</option><option value="30" data-i18n="duration.30">30 seconds</option><option value="60" data-i18n="duration.60">1 minute</option><option value="120" selected data-i18n="duration.120">2 minutes</option><option value="180" data-i18n="duration.180">3 minutes</option><option value="300" data-i18n="duration.300">5 minutes</option><option value="600" data-i18n="duration.600">10 minutes</option><option value="custom" data-i18n="duration.custom">Custom</option></select></label>
+            <label class="field" data-i18n="batch.label">Variations<select id="batch" name="batch"><option value="1" data-i18n="batch.1">1 song</option><option value="2" selected data-i18n="batch.2">2 songs</option><option value="3" data-i18n="batch.3">3 songs</option><option value="4" data-i18n="batch.4">4 songs</option></select></label>
+          </div>
+          <label class="field" id="custom-duration-field" hidden data-i18n="duration.seconds">Length in seconds<input type="number" id="custom-duration" min="5" max="600" step="1" value="45"></label>
+          <details class="advanced" id="advanced">
+            <summary data-i18n="advanced.summary">Advanced settings</summary>
+            <div class="form-pair">
+              <label class="field">Tempo (BPM)<input id="bpm" name="bpm" type="number" min="30" max="300" placeholder="Automatic" data-i18n-attr="placeholder:advanced.auto"></label>
+              <label class="field" data-i18n="advanced.key">Key<input id="keyscale" name="keyscale" maxlength="40" placeholder="E.g. A minor" data-i18n-attr="placeholder:advanced.key.placeholder"></label>
+            </div>
+            <div class="form-pair">
+              <label class="field">Seed<input id="seed" name="seed" type="number" min="0" max="4294967292" placeholder="Random" data-i18n-attr="placeholder:advanced.random"></label>
+              <label class="field" data-i18n="advanced.beats">Beats per bar<select id="timesignature" name="timesignature"><option value="" data-i18n="advanced.beats.auto">Automatic</option><option value="3">3</option><option value="4">4</option><option value="6">6</option></select></label>
+            </div>
+            <label class="check" data-i18n="advanced.abc"><input id="abc" name="abc" type="checkbox" checked> Generate an ABC score</label>
+            <label class="field" data-i18n="advanced.score">ABC score to follow <textarea id="score" name="score" rows="3" maxlength="24000" placeholder="Optional" data-i18n-attr="placeholder:advanced.optional"></textarea></label>
+            <label class="check" data-i18n="advanced.streaming"><input id="streaming" name="streaming" type="checkbox" checked> Preview while generating</label>
+          </details>
+          <button type="submit" class="primary" id="generate" disabled data-i18n="generate"><span aria-hidden="true">✦</span> Generate music</button>
+          <p class="form-message" id="form-message" role="status" hidden></p>
+        </form>
+      </section>
+
+      <section id="library" class="card library" aria-labelledby="library-title">
+        <div class="section-head library-head">
+          <div><h2 id="library-title" data-i18n="library.title">Your music</h2><p id="queue-status">Generations and saved songs</p></div>
+          <button id="refresh" type="button" class="icon-button" aria-label="Refresh the library" title="Refresh the library" data-i18n-attr="aria-label:library.refresh;title:library.refresh">↻</button>
+        </div>
+        <div class="filters">
+          <div class="segmented compact" aria-label="Library filter" data-i18n-attr="aria-label:filter.aria">
+            <button type="button" data-filter="all" aria-pressed="true" data-i18n="filter.all">All</button>
+            <button type="button" data-filter="liked" aria-pressed="false" data-i18n="filter.liked">Favourites</button>
+          </div>
+          <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Search the library" placeholder="Search for a song" data-i18n-attr="aria-label:search.aria;placeholder:search.placeholder"></label>
+        </div>
+        <div class="sortline"><span id="loaded"></span><select id="sort" aria-label="Sort the loaded songs" data-i18n-attr="aria-label:sort.aria"><option value="" data-i18n="sort.newest">Newest</option><option value="title" data-i18n="sort.title">Title A–Z</option><option value="length" data-i18n="sort.length">Longest</option></select></div>
+        <div id="compare-tray" class="compare-tray" hidden>
+          <span id="compare-a-label">A</span><span id="compare-b-label">B</span>
+          <button type="button" class="secondary" id="compare-open" disabled data-i18n="compare.open">Compare A/B</button>
+          <button type="button" class="quiet" id="compare-clear" data-i18n="compare.clear">Clear</button>
+        </div>
+        <div id="library-empty" class="empty">
+          <span class="empty-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <h3 id="empty-title">Your collection is empty</h3>
+          <p id="empty-copy">The tracks you generate will appear here.</p>
+          <button type="button" class="secondary" id="example" data-i18n="example">Load an example</button>
+        </div>
+        <ul class="tracks" id="tracks" aria-label="Songs in the library" data-i18n-attr="aria-label:tracks.aria"></ul>
+        <button type="button" class="secondary more" id="more" hidden data-i18n="more">Show more songs</button>
+
+        <section class="track-detail" id="detail" aria-labelledby="detail-title" hidden>
+          <div class="detail-title-row"><div><p id="detail-status" class="detail-status"></p><h3 id="detail-title"></h3></div><button id="close-detail" type="button" class="icon-button" aria-label="Close the details" data-i18n-attr="aria-label:detail.close">×</button></div>
+          <p id="detail-caption" class="detail-caption"></p>
+          <dl id="detail-meta" class="meta"></dl>
+          <div class="detail-progress" id="progress-box" hidden><progress id="generation-progress" max="1"></progress><p id="generation-text"></p></div>
+          <div class="actions">
+            <button type="button" class="secondary" id="reuse" data-i18n="detail.reuse">Reuse settings</button>
+            <button type="button" class="secondary" id="pause-job" hidden data-i18n="detail.pause">Pause</button>
+            <button type="button" class="secondary" id="resume-job" hidden data-i18n="detail.resume">Continue</button>
+            <button type="button" class="quiet" id="stop-job" hidden data-i18n="detail.stop">Stop</button>
+            <button type="button" class="secondary" id="like-song">♡ Favourite</button>
+            <div class="downloads" id="download-control" aria-label="Download the audio" hidden data-i18n-attr="aria-label:downloads.aria">
+              <a class="secondary" data-download-format="mp3" download data-i18n="download.mp3">Download MP3</a>
+              <a class="secondary" data-download-format="flac" download data-i18n="download.flac">Download FLAC</a>
+              <a class="secondary" data-download-format="wav" download data-i18n="download.wav">Download WAV</a>
+            </div>
+          </div>
+          <details class="detail-fold" id="track-project-fold">
+            <summary data-i18n="fold.project">Project and variations</summary>
+            <div class="workspace-inline">
+              <label class="visually-hidden" for="track-project" data-i18n="track.project">Project of the song</label>
+              <select id="track-project"><option value="">No project</option></select>
+              <button type="button" class="secondary" id="track-assign" data-i18n="track.assign">Assign</button>
+              <button type="button" class="secondary" id="track-pick" hidden>Choose this version</button>
+            </div>
+            <div class="actions" id="compare-track-actions" hidden>
+              <button type="button" class="secondary" id="compare-use-a" aria-pressed="false" data-i18n="compare.use-a">Use as A</button>
+              <button type="button" class="secondary" id="compare-use-b" aria-pressed="false" data-i18n="compare.use-b">Use as B</button>
+            </div>
+          </details>
+          <details class="detail-fold" id="bookmark-fold" hidden>
+            <summary data-i18n="fold.bookmarks">Bookmarks</summary>
+            <form id="bookmark-form" class="workspace-inline">
+              <label class="visually-hidden" for="bookmark-label" data-i18n="bookmark.note">Note for the bookmark</label>
+              <input id="bookmark-label" maxlength="100" placeholder="Note, e.g. the vocal comes in" data-i18n-attr="placeholder:bookmark.placeholder">
+              <button class="secondary" id="bookmark-add" type="submit">Mark 0:00</button>
+            </form>
+            <ul id="bookmark-list" class="bookmark-list" aria-label="Marked points" data-i18n-attr="aria-label:bookmark.list"></ul>
+          </details>
+          <details class="detail-fold" id="rename-fold">
+            <summary data-i18n="fold.rename">Rename</summary>
+            <form id="rename-form" class="inline-form"><label class="visually-hidden" for="track-name" data-i18n="rename.label">New title</label><input id="track-name" maxlength="180" required><button class="secondary" type="submit" data-i18n="save">Save</button></form>
+          </details>
+          <details class="detail-fold" id="retake-fold" hidden>
+            <summary data-i18n="fold.retake">Regenerate from a point</summary>
+            <form id="retake-form" class="inline-form"><label for="cut" data-i18n="retake.keep">Keep the first</label><input id="cut" type="number" min="1" step="0.01" required aria-label="Seconds to keep" data-i18n-attr="aria-label:retake.seconds"><span>s</span><button class="secondary" type="submit" data-i18n="retake.go">Regenerate</button></form>
+          </details>
+          <details class="detail-fold" id="score-fold" hidden>
+            <summary data-i18n="fold.score">ABC score</summary>
+            <label class="visually-hidden" for="track-score" data-i18n="score.edit">Edit the score</label><textarea id="track-score" rows="5" spellcheck="false"></textarea>
+            <div class="actions"><button type="button" class="secondary" id="copy-score" data-i18n="copy">Copy</button><button type="button" class="secondary" id="reuse-score" data-i18n="score.reuse">Use in the composition</button></div>
+          </details>
+          <p id="track-error" class="form-message error" role="status" hidden></p>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="loader" class="studio-dialog" aria-labelledby="loader-title">
+    <div class="section-head"><h2 id="loader-title" data-i18n="loader.title">Load LoRA</h2><button class="quiet" id="loader-close" data-i18n="close">Close</button></div>
+    <p id="applied"></p>
+    <p id="lora-help" hidden></p>
+    <label class="field">LoRA<select id="choose-adapter"><option value="">Base model</option></select></label>
+    <label class="field" data-i18n="loader.strength">Strength <output id="scale-label">1.00</output><input type="range" id="strength" min="0.05" max="2" step="0.05" value="1"></label>
+    <label class="check" id="auto-trigger-row" hidden data-i18n="loader.auto-trigger"><input type="checkbox" id="auto-trigger" checked> Add the trigger word at the start of the description by itself</label>
+    <label class="field" data-i18n="loader.import">Import a LoRA file (.safetensors)<input type="file" id="upload-adapter" accept=".safetensors"></label>
+    <p data-i18n="loader.about">Accepts language-model LoRAs made with Lucere AFV1 Trainer (the same format as the community LoRAs for ACE Music V1 Flash). The engine reads its weights only when it starts: Apply builds a copy of the language model with the LoRA merged in (about 4 GB, a few seconds) and restarts the engine. The previous copy is deleted at the restart.</p>
+    <div class="actions"><button class="primary" id="apply-adapter" data-i18n="loader.apply">Apply and restart the engine</button> <button class="secondary" id="prepare-adapter" data-i18n="loader.prepare">Prepare for the next start</button></div>
+    <p id="loader-result" role="status"></p>
+  </dialog>
+  <dialog id="project-dialog" class="studio-dialog" aria-labelledby="project-dialog-title">
+    <form id="project-form">
+      <div class="section-head"><h2 id="project-dialog-title">New project</h2><button class="quiet" id="project-close" type="button" data-i18n="close">Close</button></div>
+      <label class="field" data-i18n="project.name">Project name<input id="project-name" maxlength="100" required></label>
+      <div class="form-pair">
+        <label class="field" data-i18n="project.artist">Artist<input id="project-artist" maxlength="100"></label>
+        <label class="field">Album<input id="project-album" maxlength="100"></label>
+      </div>
+      <div id="project-cover-preview" class="project-cover" hidden>
+        <img id="project-cover-image" alt="Project cover" width="72" height="72" data-i18n-attr="alt:project.cover.alt">
+        <label class="check" data-i18n="project.cover.remove"><input id="project-cover-remove" type="checkbox"> Remove the cover</label>
+      </div>
+      <label class="field" data-i18n="project.cover">Cover for MP3 and FLAC<input type="file" id="project-cover-file" accept="image/png,image/jpeg"></label>
+      <p id="project-dialog-feedback" class="form-message" role="status" hidden></p>
+      <button class="primary" type="submit" id="project-submit" data-i18n="project.save">Save project</button>
+    </form>
+  </dialog>
+
+  <dialog id="compare-dialog" class="studio-dialog" aria-labelledby="compare-title">
+    <div class="section-head"><h2 id="compare-title" data-i18n="compare.title">A/B comparison</h2><button class="quiet" id="compare-close" type="button" data-i18n="close">Close</button></div>
+    <div class="segmented compare-toggle" aria-label="Version playing" data-i18n-attr="aria-label:compare.playing">
+      <button type="button" id="compare-a" aria-pressed="true">A</button>
+      <button type="button" id="compare-b" aria-pressed="false">B</button>
+    </div>
+    <div class="compare-player">
+      <button type="button" class="secondary" id="compare-play">Play</button>
+      <span id="compare-position">0:00</span>
+      <input type="range" id="compare-seek" min="0" max="1" value="0" step="0.05" aria-label="Position in the comparison" data-i18n-attr="aria-label:compare.position">
+      <span id="compare-duration">0:00</span>
+    </div>
+    <p id="compare-feedback" class="form-message" role="status" hidden></p>
+    <audio id="compare-audio-a" preload="metadata"></audio>
+    <audio id="compare-audio-b" preload="metadata"></audio>
+  </dialog>
+
+  <footer class="player" aria-label="Audio player" data-i18n-attr="aria-label:player.aria">
+    <div class="player-inner">
+      <div class="now"><div id="player-art" class="track-art"><span>♪</span></div><div><strong id="player-title">No song selected</strong><span id="player-state">Select a song from the library</span></div></div>
+      <div class="transport">
+        <div class="transport-buttons">
+          <button type="button" id="previous" class="icon-button" aria-label="Previous song" disabled data-i18n-attr="aria-label:player.previous">‹</button>
+          <button type="button" id="play" class="play" aria-label="Play" disabled>▶</button>
+          <button type="button" id="next" class="icon-button" aria-label="Next song" disabled data-i18n-attr="aria-label:player.next">›</button>
+        </div>
+        <div class="scrub"><span id="time">0:00</span><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position in the song" disabled data-i18n-attr="aria-label:player.seek"><span id="total">0:00</span></div>
+      </div>
+      <div class="vol"><label for="volume">Volume</label><input id="volume" type="range" min="0" max="1" step="0.01" value="0.75"></div>
+      <audio id="audio" preload="metadata"></audio>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,298 @@
+// Lucere Frequenza Studio: a local web studio in front of the official ACE Music V1 Flash engine.
+// Serves the interface, keeps projects/presets/bookmarks, and forwards song requests to the engine's HTTP API.
+import { adapters, adapterOptions, withTrigger } from './adapters.mjs';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { appDir, startEngine, stopEngine } from './engine.mjs';
+import { join, resolve } from 'node:path';
+import { StudioLibrary, sessionIdPattern } from './library.mjs';
+import { workspaceRoute } from './workspace-routes.mjs';
+import { canTag, exportTagged } from './media.mjs';
+import { fail, localize, note, requestLanguage } from './messages.mjs';
+
+const { values } = parseArgs({
+  options: {
+    port: { type: 'string', default: '0' },
+    models: { type: 'string' },
+    out: { type: 'string' },
+    'ace-url': { type: 'string' },
+    'studio-data': { type: 'string' },
+    staged: { type: 'boolean' }
+  }
+});
+const port = Number(values.port);
+if (!/^\d+$/.test(values.port) || port > 65535) throw fail('port.invalid');
+
+const library = new StudioLibrary(resolve(values['studio-data'] || join(appDir, 'data')));
+
+const staticFiles = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/studio.css', ['studio.css', 'text/css; charset=utf-8']],
+  ['/studio.js', ['studio.js', 'text/javascript; charset=utf-8']],
+  ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']],
+  ['/i18n.js', ['i18n.js', 'text/javascript; charset=utf-8']],
+  ['/mark.png', ['mark.png', 'image/png']]
+]);
+
+let engine = { managed: !values['ace-url'], detail: note('engine.preparing') };
+let engineStart;
+
+function launchEngine() {
+  engineStart = adapterOptions(values).then(startEngine).then(state => { engine = state; }, error => {
+    engine = { managed: engine.managed, detail: error.key ? error : error.message };
+    console.error(error.message);
+  });
+}
+
+// Stop the managed engine and start it again with the LoRA chosen in Load LoRA (the engine reads its weights once, at start).
+async function restartEngine() {
+  await engineStart;
+  if (!engine.managed || values.models || process.env.ACEMUSIC_MODELS) throw fail('engine.unmanaged', 409);
+  const child = engine.process;
+  await stopEngine(engine);
+  if (child && child.exitCode === null && child.signalCode === null) {
+    await Promise.race([new Promise(done => child.once('close', done)), delay(10000)]);
+  }
+  engine = { managed: true, restarting: true, detail: note('engine.restarting') };
+  launchEngine();
+}
+
+const sessionPath = /^\/api\/sessions\/[a-f0-9]{32}(?:\/(events|pcm|flac|mp3|wav|song|pause|resume|stop|retake|score))?$/i;
+const sessionReads = new Set([undefined, 'events', 'pcm', 'flac', 'mp3', 'wav']);
+const sessionWrites = new Set(['song', 'pause', 'resume', 'stop', 'retake', 'score']);
+
+function allowedApi(method, path) {
+  if (path === '/api/sessions') return method === 'POST' || method === 'GET';
+  const match = sessionPath.exec(path);
+  if (!match) return false;
+  return method === 'GET' ? sessionReads.has(match[1]) : method === 'POST' && sessionWrites.has(match[1]);
+}
+
+function reply(res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
+
+async function readBytes(req, maxBytes) {
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length <= maxBytes) chunks.push(chunk);
+  }
+  if (length > maxBytes) throw fail('request.large', 413);
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req) {
+  if (!(req.headers['content-type'] || '').startsWith('application/json')) throw fail('request.json-type', 415);
+  const bytes = await readBytes(req, 128_000);
+  try {
+    const payload = JSON.parse(bytes.toString('utf8'));
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('object');
+    return payload;
+  } catch {
+    throw fail('request.json');
+  }
+}
+
+function generatedIds(result) {
+  const batch = Array.isArray(result.batch) ? result.batch : [];
+  return [...new Set([result.id, ...batch])].filter(id => typeof id === 'string' && sessionIdPattern.test(id));
+}
+
+async function applyGeneratedTitles(result, title, ids, lang) {
+  const outcomes = await Promise.all(ids.map(async (id, index) => {
+    const name = ids.length === 1 ? title : title + ' (' + (index + 1) + ')';
+    try {
+      const updated = await fetch(engine.url + '/api/sessions/' + id + '/song', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: name }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!updated.ok) {
+        await updated.body?.cancel();
+        return false;
+      }
+      const entry = await updated.json();
+      if (id === result.id) result.song = { ...result.song, ...entry, title: entry.title || name };
+      return true;
+    } catch {
+      return false;
+    }
+  }));
+  if (!ids.length || outcomes.includes(false)) result.title_warning = localize(lang, note('title.warning'));
+  return result;
+}
+
+function exportDisposition(title, format) {
+  let name = [...title.toWellFormed()].slice(0, 100).join('')
+    .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_').trim().replace(/[. ]+$/g, '') || 'Frequenza';
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)) name = '_' + name;
+  const ascii = name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9_.() -]/gi, '_');
+  const filename = encodeURIComponent(name + '.' + format)
+    .replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+  return 'attachment; filename="' + ascii + '.' + format + '"; filename*=UTF-8' + "''" + filename;
+}
+
+async function studioStatus(lang) {
+  const detail = localize(lang, engine.detail);
+  if (!engine.url) return { readiness: engine.restarting ? 'warming' : 'offline', detail, managed: engine.managed, models: engine.models };
+  try {
+    const signal = AbortSignal.timeout(1500);
+    const [identity, info] = await Promise.all(['identity', 'info'].map(async name => {
+      const response = await fetch(engine.url + '/api/' + name, { signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    }));
+    if (identity.service !== 'acemusic') throw new Error('not acemusic');
+    return { connected: true, ...info, version: identity.version, detail };
+  } catch {
+    const child = engine.process;
+    const starting = child?.pid && child.exitCode === null && child.signalCode === null;
+    return {
+      readiness: starting ? 'warming' : 'offline',
+      detail: detail || localize(lang, note(starting ? 'engine.starting' : 'engine.unreachable')),
+      managed: engine.managed
+    };
+  }
+}
+
+function trustedHost(value) {
+  return /^(?:127\.0\.0\.1|(?:[\w-]+\.)*localhost|\[::1\])(?::\d+)?$/i.test(value || '');
+}
+
+const server = createServer(async (req, res) => {
+  const lang = requestLanguage(req);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'");
+  if (!trustedHost(req.headers.host)) return reply(res, 403, { error: localize(lang, note('request.host')) });
+  try {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (['GET', 'HEAD'].includes(req.method) && staticFiles.has(url.pathname)) {
+      const [name, type] = staticFiles.get(url.pathname);
+      const file = await readFile(join(appDir, 'public', name));
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Length': file.length });
+      return res.end(req.method === 'HEAD' ? undefined : file);
+    }
+    if (req.method === 'GET' && url.pathname === '/studio/status') return reply(res, 200, await studioStatus(lang));
+    if (req.method === 'POST' && req.headers.origin) {
+      const originHost = new URL(req.headers.origin).host;
+      if (originHost !== req.headers.host) throw fail('request.origin', 403);
+    }
+    if (url.pathname === '/studio/adapters') {
+      return await adapters({ req, res, url, reply, readBytes, readJson, restart: restartEngine, options: values });
+    }
+    if (url.pathname.startsWith('/studio/') && await workspaceRoute({
+      req, res, path: url.pathname, library, canTag, readJson, readBytes, reply
+    })) return;
+    if (!allowedApi(req.method, url.pathname)) throw fail('request.path', 404);
+    if (!engine.url) return reply(res, 503, { error: localize(lang, engine.detail) || localize(lang, note('engine.offline')) });
+    const payload = req.method === 'POST' ? await readJson(req) : undefined;
+    let title = '';
+    let projectId = null;
+    if (url.pathname === '/api/sessions' && payload) {
+      if (Object.hasOwn(payload, 'title')) {
+        if (typeof payload.title !== 'string' || payload.title.trim().length > 170) throw fail('title.long');
+        title = payload.title.trim();
+        delete payload.title;
+      }
+      projectId = payload.project_id ?? null;
+      if (projectId !== null) library.requireProject(projectId);
+      delete payload.project_id;
+    }
+    if (payload && typeof payload.caption === 'string') payload.caption = withTrigger(payload.caption);
+    if (payload && url.pathname.endsWith('/retake')) projectId = library.projectOf(url.pathname.split('/')[3]);
+    const format = req.method === 'GET' ? /\/(flac|mp3|wav)$/i.exec(url.pathname)?.[1].toLowerCase() : undefined;
+    const exportTitle = format ? url.searchParams.get('download') : null;
+    if (exportTitle !== null) url.searchParams.delete('download');
+    const sessionId = format ? url.pathname.split('/')[3] : null;
+    const tags = exportTitle !== null && ['mp3', 'flac'].includes(format) ? library.exportTags(sessionId) : null;
+    const tagged = tags && (tags.artist || tags.album || tags.cover);
+    if (tagged && !canTag) throw fail('export.ffmpeg', 503);
+    const body = payload ? JSON.stringify(payload) : undefined;
+    const abort = new AbortController();
+    res.once('close', () => abort.abort());
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(180_000)]);
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (req.headers.range && !tagged) headers.Range = req.headers.range;
+    const upstream = await fetch(engine.url + url.pathname + url.search, {
+      method: req.method,
+      body,
+      headers,
+      redirect: 'error',
+      signal
+    });
+    if ((title || projectId) && upstream.ok) {
+      const result = await upstream.json();
+      const ids = generatedIds(result);
+      if (projectId) {
+        try {
+          if (!ids.length) throw new Error('incomplete');
+          library.assignTracks(ids, projectId);
+        } catch {
+          result.project_warning = localize(lang, note('project.warning'));
+        }
+      }
+      if (title) await applyGeneratedTitles(result, title, ids, lang);
+      return reply(res, upstream.status, result);
+    }
+    if (tagged && upstream.ok && upstream.body) {
+      try {
+        return await exportTagged({
+          response: upstream, dir: library.directory, format, title: exportTitle,
+          tags, disposition: exportDisposition(exportTitle, format), res, signal
+        });
+      } catch (failure) {
+        if (res.destroyed || res.headersSent) return;
+        console.error('Export with metadata:', failure.message);
+        throw fail('export.failed', 502);
+      }
+    }
+    for (const key of ['content-type', 'content-disposition', 'accept-ranges', 'content-range']) {
+      if (upstream.headers.has(key)) res.setHeader(key, upstream.headers.get(key));
+    }
+    if (upstream.ok && exportTitle !== null) {
+      res.setHeader('Content-Disposition', exportDisposition(exportTitle, format));
+    }
+    if (upstream.headers.has('content-length') && !upstream.headers.has('content-encoding')) {
+      res.setHeader('Content-Length', upstream.headers.get('content-length'));
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.writeHead(upstream.status);
+    if (upstream.body) await pipeline(Readable.fromWeb(upstream.body), res);
+    else res.end();
+  } catch (error) {
+    if (res.destroyed || res.headersSent) return;
+    reply(res, error.status || 502, { error: localize(lang, error.status ? error : note('engine.gateway')) });
+  }
+});
+
+server.once('error', async error => {
+  console.error(error.message);
+  await stopEngine(engine);
+  process.exitCode = 1;
+});
+server.listen(port, '127.0.0.1', () => {
+  console.log('Lucere Frequenza Studio http://127.0.0.1:' + server.address().port);
+  launchEngine();
+});
+
+let closing = false;
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, async () => {
+    if (closing) return;
+    closing = true;
+    server.close();
+    server.closeAllConnections();
+    await engineStart;
+    await stopEngine(engine);
+  });
+}

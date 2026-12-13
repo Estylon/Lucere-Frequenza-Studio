@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
+
+## 1.1.0 (2026-12-13)
+
+### Added
+- **Apply now**: a LoRA on the language model is in use from the next song, with no engine restart and no 4 GB
+  merged copy of the model. The same goes for a change of strength, another LoRA, or a return to the base model.
+  The studio starts the engine with a small Python environment layered on the engine's own, which adds one vLLM
+  plugin (`app/lora-runtime/frequenza_lora.py`); no file of the engine is changed.
+- **Folder of your LoRAs** in the Load LoRA window: the LoRAs in a folder of yours (for example the runs folder of
+  Lucere AFV1 Trainer) and up to three levels below it are listed and used where they are, without importing them.
+- `POST /studio/adapters?folder` sets that folder; `GET /studio/adapters` also returns `folder`, `live`, `maxRank`
+  and `problem`; the answer to a choice says `"live": true` when it was applied at once.
+
+### Changed
+- A change of LoRA is refused while a song is being made or is waiting in the queue (HTTP 409), so that one song
+  is never made with two models.
+- The merged copy of the model is now the fallback, used for a LoRA above rank 64, for an engine that does not run
+  the BF16 model, and when the language model does not load with the plugin. In that last case the studio starts
+  the engine again without it and remembers this for that engine version
+  (`app/data/lora-runtime/refused.json`).
+- With run-time loading on, the base model rounds its numbers slightly differently: a seed noted with 1.0.0 may
+  give a different song.
+- The texts about restarting the engine say one to three minutes: a start on a merged copy took about two and a
+  half minutes on the test machine, against about one on the base model.
+
+## 1.0.0 (2026-12-13)
+
+- First release: a local studio for ACE Music V1 Flash with projects, presets, bookmarks, A/B comparison, tagged
+  exports and Load LoRA (the LoRA merged into a copy of the language model), in English and Italian.
+- README: the summary of the model licence corrected.

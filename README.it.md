@@ -105,6 +105,37 @@ Che cosa aspettarsi, misurato sull'unica macchina di prova (Windows 11, RTX 4090
 - Composizione: il risultato coincide con la copia fusa a meno degli arrotondamenti, lo stesso seed con lo stesso LoRA ridà la stessa canzone, e una canzone con un LoRA richiede un po' più di tempo di una senza (una canzone di 45 secondi richiedeva da 17 a 18 secondi con il modello base e da 21 a 25 con un LoRA). Con il caricamento al volo acceso anche il modello base arrotonda i numeri in modo leggermente diverso, quindi un seed annotato con una versione precedente dello studio può dare ora una canzone diversa.
 - Suono: in una prova sul processore i pesi in memoria erano, bit per bit, quelli di una copia del DiT con il LoRA fuso dentro, e tornavano quelli originali togliendolo. Sulla scheda video, la stessa canzone di 30 secondi con lo stesso seed, fatta tre volte (DiT originale, LoRA sul DiT applicato subito, di nuovo DiT originale), ha dato la seconda volta la stessa composizione con un suono diverso, e il primo e il terzo file audio identici campione per campione. Ogni canzone ha richiesto da 8 a 10 secondi, con o senza LoRA. Quanto si sente dipende dal LoRA: nelle prove del trainer l'effetto di un LoRA sul DiT era piccolo.
 
+### Un LoRA sul suono solo in una parte dei passi (sperimentale)
+
+Flash crea ogni pezzo di audio in 15 passi: i primi fissano la struttura e il timbro generale, gli ultimi i dettagli fini. Nella scheda **Suono**, sotto l'intensità, **Passi in cui agisce** fa lavorare il LoRA solo in alcuni di questi passi:
+
+- **Tutti** (passi da 1 a 15): come sempre.
+- **Solo inizio** (passi 1–8): gli ultimi passi li fa il DiT originale. L'idea è un suono più pulito con lo stile un po' meno marcato.
+- **Solo fine** (passi 9–15): il contrario.
+- Oppure scrivi tu il primo e l'ultimo passo.
+
+Poi premi **Applica subito**: vale dalla canzone successiva. Lo stato in alto nella scheda mostra i passi in uso («… × 0.70 · passi 1–8»). Va giudicato a orecchio, con lo stesso seed e la stessa descrizione.
+
+**Come funziona.** Con una parte dei passi il plugin tiene in memoria video anche i valori originali delle matrici che il LoRA cambia (circa 2,5 GB in più con i LoRA del trainer, che toccano 151 matrici, metà del DiT) e scambia i due gruppi tra un passo e l'altro: nei passi scelti i pesi sono esattamente quelli del LoRA sempre acceso, fuori esattamente quelli originali. Tra una canzone e l'altra restano i pesi del LoRA. Se la memoria video non basta per il secondo gruppo, il LoRA resta acceso in tutti i passi e la scheda lo dice. Tornando a **Tutti** quella memoria viene restituita.
+
+**Limiti.** Vale solo quando il LoRA è caricato mentre il motore gira: non con la modalità a poca VRAM, non con il DiT compilato, non con la copia fusa (lì il LoRA è in tutti i passi e lo studio rifiuta la scelta).
+
+**Cosa è stato misurato** (dicembre 2026, scheda da 24 GB, un LoRA sul DiT a 0,7, 60 secondi di un brano rock cantato rifatti con le stesse note e lo stesso rumore per ogni scelta):
+
+| Scelta | Distanza dal LoRA in tutti i passi | Distanza dal DiT originale |
+|---|---|---|
+| DiT originale | 0,94 | 0 |
+| Tutti i passi | 0 | 0,94 |
+| Passi 1–5 | 0,40 | 0,86 |
+| Passi 1–8 (Solo inizio) | 0,35 | 0,90 |
+| Passi 1–11 | 0,29 | 0,92 |
+| Passi 9–15 (Solo fine) | 0,86 | 0,32 |
+| Tutti i passi, altro rumore | 0,99 | 1,22 |
+
+(distanza tra spettri mel: 0 è lo stesso suono; l'ultima riga dice quanto si sposta un brano cambiando solo il rumore di partenza.) In parole: l'impronta del LoRA nasce quasi tutta nei primi passi. Con **Solo inizio** il brano resta vicino a quello con il LoRA sempre acceso e i dettagli li rifinisce il modello originale; con **Solo fine** il brano resta quasi quello del modello originale. I numeri dicono quanto cambia, non se è meglio: se Solo inizio suoni più pulito lo decide il tuo orecchio, e questo è un solo brano con un solo LoRA.
+
+Dentro lo studio, con i passi 1–8 scelti dalla scheda, un brano cantato di 60 secondi è uscito in 23 secondi e uno di 3 minuti in 48, senza errori (20 secondi quello da 60 con tutti i passi). La memoria video è passata da 18,8 a 22 GB su 24: ci sta, con circa 2,5 GB di margine.
+
 ### Quando serve ancora una copia del modello
 
 In questi casi il pulsante dice **Applica e riavvia il motore**, e lo studio fa quello che facevano le versioni precedenti: costruisce una copia con il LoRA fuso dentro e riavvia il motore su quella, che torna pronto in due o tre minuti. Le generazioni in corso si interrompono. **Prepara per il prossimo avvio** salva la scelta (e costruisce la copia) senza riavviare.
@@ -132,7 +163,7 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /api/sessions/{id}/song` | Modifica di titolo e voto |
 | `POST /api/sessions/{id}/retake` | Un nuovo brano che conserva l'inizio fino a `seconds` |
 | `GET /studio/workspace` | Progetti, preset e progetto di ogni brano |
-| `GET /studio/adapters` | I LoRA (ognuno con il suo `kind`, `lm` o `dit`), quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, `live`: se una scelta viene applicata subito, `dit`: il LoRA sul DiT in uso e quello per il prossimo avvio, `ditLive`: se un LoRA sul DiT viene applicato subito, `ditRuntime`: se il motore cambia il DiT mentre è acceso (nessuna copia), `ditProblem`: perché il LoRA sul DiT scelto non suona. Un LoRA letto dalla cartella delle run del trainer ha anche `epoch`, `tokenizer`, `held` (errore di controllo) e `best` |
+| `GET /studio/adapters` | I LoRA (ognuno con il suo `kind`, `lm` o `dit`), quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, `live`: se una scelta viene applicata subito, `dit`: il LoRA sul DiT in uso e quello per il prossimo avvio, `ditLive`: se un LoRA sul DiT viene applicato subito, `ditRuntime`: se il motore cambia il DiT mentre è acceso (nessuna copia), `ditProblem`: perché il LoRA sul DiT scelto non suona, `ditSteps`: il numero di passi del risolutore (15; una scelta sul DiT che agisce solo in una parte ha `first` e `last`). Un LoRA letto dalla cartella delle run del trainer ha anche `epoch`, `tokenizer`, `held` (errore di controllo) e `best` |
 | `POST /studio/adapters` | Importa, scegli, cartella dei LoRA, riavvia, parola chiave, LoRA sul DiT (intestazione `X-Studio: adapters`) |
 | `POST /studio/engine?unload` | Spegne il motore e libera la memoria della scheda video (intestazione `X-Studio: engine`); risponde come `/studio/status`, con `readiness: "unloaded"` |
 | `POST /studio/engine?reload` | Riaccende il motore (stessa intestazione); la risposta arriva subito, con `readiness: "warming"` |
@@ -223,6 +254,8 @@ curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}'
 # un LoRA sul DiT ("" è il DiT originale): in uso dalla canzone successiva quando la risposta ha "live": true;
 # altrimenti (modalità a poca VRAM) viene costruita una copia del DiT e il motore la usa dopo un riavvio
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:mia_run/mia_run_dit_lora-e04","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
+# lo stesso LoRA solo nei passi da 1 a 8 su 15 ("first" e "last"; senza, in tutti i passi)
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:mia_run/mia_run_dit_lora-e04","scale":1,"first":1,"last":8}' "http://127.0.0.1:8780/studio/adapters?dit"
 ```
 
 In PowerShell usa `curl.exe` e fai attenzione alle virgolette nei corpi JSON.
@@ -235,6 +268,8 @@ node --test
 ```
 
 I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg.
+
+La scelta dei passi di un LoRA sul suono ha un controllo suo, da eseguire con il Python del motore su un piccolo modello inventato (non serve la scheda video): `python -I tests/dit_lora_window_test.py` da `app`. A ogni chiamata del modello controlla quali pesi sono al loro posto.
 
 ## Licenza e uso responsabile
 

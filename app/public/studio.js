@@ -963,7 +963,8 @@ const loraFolder = byId('lora-folder');
 const ditChooser = byId('choose-dit'), ditStrength = byId('dit-strength'), ditFeedback = byId('dit-result');
 const applyDit = byId('apply-dit'), prepareDit = byId('prepare-dit');
 let lmLoras = {}, ditLoras = {}, adapterInUse = null, adapterNext = null, ditInUse = null, ditNext = null;
-let adaptersAvailable = true, liveLora = false, liveRank = 0, ditLive = false, ditRuntime = false;
+let adaptersAvailable = true, liveLora = false, liveRank = 0, ditLive = false, ditRuntime = false, ditSteps = 15;
+const ditFirst = byId('dit-first'), ditLast = byId('dit-last');
 // A language-model LoRA the engine can take, and the base model, need no restart.
 const appliesNow = name => liveLora && (!name || (lmLoras[name] && lmLoras[name].rank <= liveRank));
 // A LoRA read from the user's own folder is named "dir:<path inside it>": shown without the prefix.
@@ -993,7 +994,9 @@ function versionLabel(name, info, withBest = true) {
 function choiceLabel(choice, infos, none) {
   if (!choice) return none;
   const run = runOf(choice.name), version = versionLabel(choice.name, infos[choice.name], false);
-  return (run === '*' || run === '.' ? version : run + ' · ' + version) + ' × ' + Number(choice.scale).toFixed(2);
+  // first and last: a LoRA on the sound that acts in a part of the steps only.
+  return (run === '*' || run === '.' ? version : run + ' · ' + version) + ' × ' + Number(choice.scale).toFixed(2)
+    + (choice.first ? t('dit.steps.suffix', choice.first, choice.last) : '');
 }
 // Two lists side by side: the trainings, and the versions of the chosen one. fileSelect holds the LoRA's name.
 // Choosing a training proposes its best version on the held-out songs, else the last one saved.
@@ -1073,6 +1076,35 @@ function showDit() {
   prepareDit.hidden = ditLive;
   ditStrength.disabled = !ditChooser.value;
   byId('dit-scale-label').textContent = ditChooser.value ? Number(ditStrength.value).toFixed(2) : '—';
+  // The steps can be chosen only when the engine loads the LoRA while it runs.
+  const steps = ditWindow(), free = Boolean(ditChooser.value) && ditRuntime;
+  const quick = [...document.querySelectorAll('[data-ditsteps]')];
+  byId('dit-steps').dataset.off = !free;
+  for (const control of [ditFirst, ditLast, ...quick]) control.disabled = !free;
+  byId('dit-steps-label').textContent = !ditChooser.value ? '—' : !steps.first ? t('dit.steps.all')
+    : steps.first === steps.last ? t('dit.steps.one', steps.first, ditSteps) : t('dit.steps.range', steps.first, steps.last, ditSteps);
+  const half = Math.ceil(ditSteps / 2), now = steps.first ? steps.first + '-' + steps.last : 'all';
+  const ranges = { all: 'all', start: '1-' + half, end: (half + 1) + '-' + ditSteps };
+  for (const button of quick) button.setAttribute('aria-pressed', String(now === ranges[button.dataset.ditsteps]));
+}
+// The steps written in the two fields, kept inside 1…ditSteps and in order; nothing when they are all of them.
+const ditStep = (value, otherwise) => Math.min(ditSteps, Math.max(1, Math.round(Number(value)) || otherwise));
+function ditWindow() {
+  const first = ditStep(ditFirst.value, 1), last = Math.max(first, ditStep(ditLast.value, ditSteps));
+  return ditRuntime && ditChooser.value && (first > 1 || last < ditSteps) ? { first, last } : {};
+}
+function setDitWindow(first, last) {
+  ditFirst.value = first;
+  ditLast.value = last;
+  showDit();
+}
+ditFirst.onchange = () => { const first = ditStep(ditFirst.value, 1); setDitWindow(first, Math.max(first, ditStep(ditLast.value, ditSteps))); };
+ditLast.onchange = () => { const last = ditStep(ditLast.value, ditSteps); setDitWindow(Math.min(last, ditStep(ditFirst.value, 1)), last); };
+for (const button of document.querySelectorAll('[data-ditsteps]')) {
+  button.onclick = () => {
+    const half = Math.ceil(ditSteps / 2), kind = button.dataset.ditsteps;
+    setDitWindow(kind === 'end' ? half + 1 : 1, kind === 'start' ? half : ditSteps);
+  };
 }
 // What depends on the language and is not a fixed text: the two lists and the state of the two cards.
 function showApplied() {
@@ -1080,6 +1112,7 @@ function showApplied() {
   ditPicker.fill(ditLoras, ditChooser.value);
   showState(byId('applied'), adapterInUse, adapterNext, lmLoras, t('lora.base'));
   showState(byId('dit-applied'), ditInUse, ditNext, ditLoras, t('dit.base'));
+  showDit();
 }
 chooser.onchange = () => { strength.value = 1; showScale(); };
 strength.oninput = showScale;
@@ -1097,6 +1130,8 @@ async function loadAdapters(selected) {
   liveRank = data.maxRank || 0;
   ditLive = Boolean(data.ditLive);
   ditRuntime = Boolean(data.ditRuntime);
+  ditSteps = data.ditSteps || 15;
+  ditFirst.max = ditLast.max = ditSteps;
   loraFolder.value = data.folder || '';
   // a file just imported is chosen in the card of its kind
   const forDit = Boolean(selected && ditLoras[selected]), forLm = Boolean(selected && lmLoras[selected]);
@@ -1105,6 +1140,8 @@ async function loadAdapters(selected) {
   autoTrigger.checked = (chooser.value && chooser.value === adapterInUse?.name ? adapterInUse.auto : adapterNext?.auto) !== false;
   strength.value = forLm ? 1 : adapterNext?.scale ?? 1;
   ditStrength.value = forDit ? 1 : ditNext?.scale ?? 1;
+  ditFirst.value = forDit ? 1 : ditNext?.first ?? 1;
+  ditLast.value = forDit ? ditSteps : ditNext?.last ?? ditSteps;
   showScale();
   showDit();
   showTriggerNote();
@@ -1114,7 +1151,9 @@ async function loadAdapters(selected) {
   if (!Object.keys(data.loras || {}).length) byId('lora-source').open = true;
   if (data.busy) feedback.textContent = t('lora.busy');
   else if (data.problem) feedback.textContent = t('lora.problem', data.problem);
-  if (data.ditProblem) ditFeedback.textContent = t('dit.problem', data.ditProblem);
+  // The plugin's own words when only the choice of steps could not be used (lora-runtime/frequenza_dit_lora.py).
+  if (data.ditProblem?.startsWith('the LoRA is on in every step')) ditFeedback.textContent = t('dit.problem.steps', data.ditProblem);
+  else if (data.ditProblem) ditFeedback.textContent = t('dit.problem', data.ditProblem);
 }
 const loraControls = [applyAdapter, prepareAdapter, upload, chooser, byId('choose-run'), applyDit, prepareDit, ditChooser, byId('choose-ditrun'), byId('save-folder')];
 const applyControls = [applyAdapter, prepareAdapter, applyDit, prepareDit];
@@ -1202,7 +1241,7 @@ applyAdapter.onclick = () => {
 };
 // The DiT LoRA: applied in memory by the running engine, or, where that is not possible, merged into a copy of
 // the DiT when the choice is sent, for the engine to start on.
-const ditChoice = () => JSON.stringify({ name: ditChooser.value, scale: Number(ditStrength.value) });
+const ditChoice = () => JSON.stringify({ name: ditChooser.value, scale: Number(ditStrength.value), ...ditWindow() });
 const ditWorking = () => ditChooser.value && !ditRuntime ? t('dit.merging') : t('dit.saving');
 prepareDit.onclick = () => adapterTask(async () => {
   ditFeedback.textContent = ditWorking();
@@ -1214,7 +1253,7 @@ applyDit.onclick = () => {
   const now = ditLive;
   if (!now && !confirm(t('lora.confirm'))) return;
   adapterTask(async () => {
-    const what = ditChooser.value ? choiceLabel({ name: ditChooser.value, scale: ditStrength.value }, ditLoras) : t('dit.base');
+    const what = ditChooser.value ? choiceLabel({ name: ditChooser.value, scale: ditStrength.value, ...ditWindow() }, ditLoras) : t('dit.base');
     ditFeedback.textContent = now ? t('lora.applying') : ditWorking();
     const result = await sendAdapter('?dit', ditChoice(), 'application/json');
     if (result.live) {

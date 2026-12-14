@@ -65,6 +65,14 @@ async function selection() {
   return null;
 }
 
+// The DiT makes a piece of audio in this many solver steps (the engine's AB3 recipe).
+const ditSteps = 15;
+// The steps in which a run-time DiT LoRA acts, first and last counted from 1: all of them unless both are given.
+const ditWindow = choice => Number.isInteger(choice?.first) && Number.isInteger(choice?.last) && choice.first >= 1
+  && choice.first <= choice.last && choice.last <= ditSteps && (choice.first > 1 || choice.last < ditSteps)
+  ? { first: choice.first, last: choice.last } : {};
+const ditPart = choice => choice?.first ? { from: (choice.first - 1) / ditSteps, to: choice.last / ditSteps } : null;
+
 // The DiT LoRA chosen for the next start: one the audio worker applies while the engine runs (runtime: only its
 // file is needed) or a copy of the DiT with the LoRA merged in (slot), if that copy is really there.
 async function ditSelection() {
@@ -72,7 +80,7 @@ async function ditSelection() {
     const saved = JSON.parse(await readFile(ditConfig, 'utf8'));
     const file = await loraFile(saved.name);
     if (!file || !(saved.scale > 0 && saved.scale <= 2)) return null;
-    if (saved.runtime) return (await stat(file)).isFile() ? { name: saved.name, scale: saved.scale, runtime: true } : null;
+    if (saved.runtime) return (await stat(file)).isFile() ? { name: saved.name, scale: saved.scale, runtime: true, ...ditWindow(saved) } : null;
     if (['a', 'b'].includes(saved.slot) && (await stat(join(ditDir(saved.slot), 'weights.safetensors'))).isFile()) {
       return { name: saved.name, scale: saved.scale, slot: saved.slot };
     }
@@ -243,7 +251,8 @@ export async function adapterOptions(options, allowRuntime = true) {
     for (const slot of ['a', 'b']) await rm(ditDir(slot), { recursive: true, force: true }).catch(() => {});
   }
   if (ditCurrent?.runtime && !ditRuntime()) {
-    // This start cannot change the DiT while running: use a merged copy. The saved choice stays as it is.
+    // This start cannot change the DiT while running: use a merged copy (the LoRA is then in every step, whatever
+    // steps were chosen). The saved choice stays as it is.
     const { name, scale } = ditCurrent;
     ditCurrent = await mergeDit(name, await loraFile(name), scale, 'a', options).then(() => ({ name, scale, slot: 'a' }), error => {
       console.error(error.message);
@@ -252,7 +261,7 @@ export async function adapterOptions(options, allowRuntime = true) {
   }
   if (runtime) {
     await setLora(current?.runtime ? file : null, current?.scale);
-    await setDitLora(ditCurrent?.runtime ? await loraFile(ditCurrent.name) : null, ditCurrent?.scale);
+    await setDitLora(ditCurrent?.runtime ? await loraFile(ditCurrent.name) : null, ditCurrent?.scale, ditPart(ditCurrent));
     options = { ...options, lora: runtime };
   }
   if (ditCurrent?.slot) options = { ...options, dit: ditDir(ditCurrent.slot) };
@@ -305,9 +314,10 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
     Object.assign(loras, await folderLoras());
     // live: a LoRA of rank up to maxRank, and the base model, are applied at once, with no restart. ditLive: the
     // same for a DiT LoRA and the original DiT; ditRuntime: the audio worker applies DiT LoRAs, no copy is built;
-    // ditProblem: why the chosen DiT LoRA is not playing.
+    // ditProblem: why the chosen DiT LoRA is not playing. ditSteps: the solver's steps; a DiT choice with first and
+    // last acts in those steps only (run-time only).
     return reply(res, 200, {
-      loras, current, next: await selection(), dit: { current: ditCurrent, next: await ditSelection() },
+      loras, current, next: await selection(), dit: { current: ditCurrent, next: await ditSelection() }, ditSteps,
       busy, available: usesStandardModel(options),
       live: await live(await engineInfo()), maxRank, problem: runtime ? (await runtimeStatus()).error : '', folder: await loraFolder(),
       ditLive: await ditLive(), ditRuntime: ditRuntime(), ditProblem: ditRuntime() && ditCurrent?.runtime ? (await ditStatus()).error : ''
@@ -353,8 +363,14 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
     if (url.searchParams.has('dit')) {
       // The DiT LoRA ("" is the original DiT). With the plugin the audio worker takes it from the next song on;
       // otherwise a copy of the DiT is built now and the engine reads it at its next start.
-      const { name, scale } = await readJson(req);
+      const { name, scale, first, last } = await readJson(req);
       let next = null, applied = false, file = null;
+      const given = first !== undefined || last !== undefined;
+      if (given && !(Number.isInteger(first) && Number.isInteger(last) && first >= 1 && first <= last && last <= ditSteps)) {
+        throw fail('lora.steps', 400, ditSteps);
+      }
+      const steps = ditWindow({ first, last });
+      if (steps.first && !ditRuntime()) throw fail('lora.steps-runtime');
       if (name !== '') {
         file = await loraFile(name);
         if (!file || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw fail('lora.choice');
@@ -362,12 +378,12 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
         if (lora?.kind !== 'dit') throw fail('lora.kind');
       }
       if (ditRuntime()) {
-        next = name === '' ? null : { name, scale, runtime: true };
+        next = name === '' ? null : { name, scale, runtime: true, ...steps };
         if (await ditLive()) {
           // A song is made of several windows of audio: changing the DiT between them would mix two sounds in one song.
           const info = await engineInfo();
           if (info?.busy || info?.queued?.length || info?.running?.length) throw fail('lora.wait', 409);
-          await setDitLora(file, scale);
+          await setDitLora(file, scale, ditPart(next));
           ditCurrent = next;
           applied = true;
         }

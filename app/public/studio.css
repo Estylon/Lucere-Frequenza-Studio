@@ -280,6 +280,16 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
 .lora-strength output { font:12px ui-monospace,monospace; color:var(--accent); }
 .lora-strength input[type=range] { width:100%; padding:0; }
 .lora-strength small { font-weight:400; font-size:12px; color:var(--muted); line-height:1.45; }
+.lora-steps { display:grid; gap:7px; margin-bottom:12px; font-size:13px; font-weight:600; }
+.lora-steps output { font:12px ui-monospace,monospace; color:var(--accent); }
+.lora-steps-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; font-weight:400; }
+.lora-steps-row label { display:flex; align-items:center; gap:6px; color:var(--muted); }
+.lora-steps-row input { width:58px; padding:6px 8px; }
+.lora-steps-quick { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; }
+.lora-steps-quick button { padding:6px 10px; font-size:12px; }
+.lora-steps-quick button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.lora-steps small { font-weight:400; font-size:12px; color:var(--muted); line-height:1.45; }
+.lora-steps[data-off=true] { opacity:.55; }
 .lora-card .check { align-items:flex-start; line-height:1.4; }
 .lora-card .check input { margin-top:2px; }
 .lora-card .actions { gap:8px; }

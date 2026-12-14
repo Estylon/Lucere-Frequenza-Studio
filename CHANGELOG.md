@@ -5,6 +5,13 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 ## Unreleased
 
 ### Added
+- **A sound LoRA in a part of the steps only** (experimental). In the Sound card of the LoRA window, **Steps it acts
+  in** makes a run-time DiT LoRA work in some of the 15 solver steps: All, Start only (1–8), End only (9–15), or
+  your own first and last step. Outside the chosen steps the original DiT plays: the plugin keeps the original
+  values of the changed matrices in video memory too (about 2.5 GB more) and swaps the two sets between steps.
+  `POST /studio/adapters?dit` takes `first` and `last`; `GET /studio/adapters` returns `ditSteps`. Measured on a
+  24 GB card with the same notes and the same noise: the LoRA's imprint is made almost entirely in the first steps
+  (see the README). Not available in low-VRAM mode, with a compiled DiT or with a merged copy.
 - **DiT LoRAs are applied while the engine runs**, like the language-model ones: Apply now puts a DiT LoRA, another
   strength or the original DiT in use from the next song, with no restart and no 6 GB copy of the `dit` folder. The
   engine's audio worker is started in the studio's layered Python environment (`serve --audio-python`), where a new

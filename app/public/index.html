@@ -239,6 +239,15 @@
       </div>
       <p class="lora-meta" id="dit-help" hidden></p>
       <label class="field lora-strength"><span class="lora-strength-head"><span data-i18n="loader.strength">Strength</span> <output id="dit-scale-label">—</output></span><input type="range" id="dit-strength" min="0.05" max="2" step="0.05" value="1"><small data-i18n="loader.dit.hint">1 is the LoRA as it was trained.</small></label>
+      <div class="lora-steps" id="dit-steps" role="group" aria-labelledby="dit-steps-title">
+        <span class="lora-strength-head"><span id="dit-steps-title" data-i18n="loader.steps">Steps it acts in</span> <output id="dit-steps-label">—</output></span>
+        <div class="lora-steps-row">
+          <label><span data-i18n="loader.steps.from">from step</span> <input type="number" id="dit-first" min="1" max="15" step="1" value="1" inputmode="numeric"></label>
+          <label><span data-i18n="loader.steps.to">to step</span> <input type="number" id="dit-last" min="1" max="15" step="1" value="15" inputmode="numeric"></label>
+          <span class="lora-steps-quick"><button type="button" class="secondary" data-ditsteps="all" data-i18n="loader.steps.all">All</button><button type="button" class="secondary" data-ditsteps="start" data-i18n="loader.steps.start">Start only</button><button type="button" class="secondary" data-ditsteps="end" data-i18n="loader.steps.end">End only</button></span>
+        </div>
+        <small data-i18n="loader.steps.hint">Flash makes the sound in 15 steps: the first ones set structure and timbre, the last ones the fine detail. With “Start only” the original model does the last steps: the sound can be cleaner, with the style a little less marked. “End only” does the opposite. Judge by ear, with the same seed. Using a part of the steps takes about 2.5 GB more video memory.</small>
+      </div>
       <div class="actions"><button class="primary" id="apply-dit">Apply now</button><button class="secondary" id="prepare-dit" data-i18n="loader.prepare">Prepare for the next start</button></div>
       <p class="lora-result" id="dit-result" role="status"></p>
     </section>

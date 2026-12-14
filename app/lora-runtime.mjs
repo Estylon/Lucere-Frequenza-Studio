@@ -113,10 +113,13 @@ export async function setLora(file, strength) {
 }
 
 // The LoRA on the DiT the next songs use: a .safetensors made by the trainer's DiT training and its strength, or
-// nothing for the original DiT. The audio worker reads it before each window of audio.
-export async function setDitLora(file, strength) {
+// nothing for the original DiT. The audio worker reads it before each window of audio. part: the share of the
+// denoising in which the LoRA acts, { from, to } between 0 and 1; without it, all of it.
+export async function setDitLora(file, strength, part) {
   await mkdir(work, { recursive: true });
-  await writeFile(ditState + '.tmp', JSON.stringify(file ? { file, strength } : {}));
+  const whole = !part || (part.from <= 0 && part.to >= 1);
+  const choice = !file ? {} : whole ? { file, strength } : { file, strength, from: part.from, to: part.to };
+  await writeFile(ditState + '.tmp', JSON.stringify(choice));
   await rename(ditState + '.tmp', ditState);
 }
 

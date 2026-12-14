@@ -66,6 +66,8 @@ const en = {
   'lora.disk': 'Not enough free disk space: the merged model needs about {0} GB.',
   'lora.merge': 'The model with the LoRA could not be built: {0}',
   'lora.wait': 'A song is being made or is waiting in the queue: wait until it is finished, then apply.',
+  'lora.steps': 'Invalid steps: from step 1 to step {0}, the first not after the last.',
+  'lora.steps-runtime': 'The choice of steps only works when the LoRA is loaded while the engine runs: not in low-VRAM mode, nor with a compiled DiT.',
   'lora.folder': 'Folder not found. Write its full path, for example D:\\Music\\LoRA.'
 };
 
@@ -135,6 +137,8 @@ const it = {
   'lora.disk': 'Spazio su disco insufficiente: il modello fuso occupa circa {0} GB.',
   'lora.merge': 'Impossibile costruire il modello con il LoRA: {0}',
   'lora.wait': 'C’è una canzone in corso o in coda: attendi che finisca, poi applica.',
+  'lora.steps': 'Passi non validi: dal passo 1 al passo {0}, il primo non dopo l’ultimo.',
+  'lora.steps-runtime': 'La scelta dei passi vale solo quando il LoRA è caricato mentre il motore gira: non con la modalità a poca memoria video né con il DiT compilato.',
   'lora.folder': 'Cartella non trovata. Scrivi il percorso completo, per esempio D:\\Musica\\LoRA.'
 };
 

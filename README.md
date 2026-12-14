@@ -105,6 +105,37 @@ What to expect, measured on the one machine this was tested on (Windows 11, RTX 
 - Composition: the result matches the merged copy within rounding, the same seed with the same LoRA gives the same song again, and a song with a LoRA takes a little longer than one without (a 45-second song took 17 to 18 seconds on the base model and 21 to 25 with a LoRA). With run-time loading switched on, the base model rounds its numbers slightly differently too, so a seed you noted with an earlier version of the studio may now give a different song.
 - Sound: in a check on the processor the weights in memory were, bit for bit, those of a copy of the DiT with the LoRA merged in, and back to the original ones after removing it. On the graphics card, the same 30-second song with the same seed, made three times (original DiT, DiT LoRA applied at once, original DiT again), gave the same composition with a different sound the second time, and the first and the third audio files identical sample for sample. Each song took 8 to 10 seconds with or without the LoRA. How much you hear depends on the LoRA: in the trainer's own tests the effect of a DiT LoRA was small.
 
+### A sound LoRA in a part of the steps only (experimental)
+
+Flash makes each piece of audio in 15 steps: the first ones set the structure and the overall timbre, the last ones the fine detail. In the **Sound** card, under the strength, **Steps it acts in** lets the LoRA work in some of these steps only:
+
+- **All** (steps 1 to 15): as always.
+- **Start only** (steps 1–8): the original DiT does the last steps. The idea is a cleaner sound with the style a little less marked.
+- **End only** (steps 9–15): the opposite.
+- Or write the first and the last step yourself.
+
+Then press **Apply now**: it counts from the next song. The state at the top of the card shows the steps in use ("… × 0.70 · steps 1–8"). Judge it by ear, with the same seed and the same description.
+
+**How it works.** With a part of the steps, the plugin also keeps in video memory the original values of the matrices the LoRA changes (about 2.5 GB more with the trainer's LoRAs, which touch 151 matrices, half the DiT) and swaps the two sets between one step and the next: inside the chosen steps the weights are exactly those of the LoRA always on, outside exactly the original ones. Between songs the LoRA's weights stay in place. If there is not enough video memory for the second set, the LoRA stays on in every step and the card says so. Going back to **All** gives that memory back.
+
+**Limits.** It only works when the LoRA is loaded while the engine runs: not in low-VRAM mode, not with a compiled DiT, not with a merged copy (there the LoRA is in every step and the studio refuses the choice).
+
+**What was measured** (December 2026, a 24 GB card, one DiT LoRA at 0.7, 60 seconds of a sung rock song rendered again with the same notes and the same noise for each choice):
+
+| Choice | Distance from the LoRA in every step | Distance from the original DiT |
+|---|---|---|
+| Original DiT | 0.94 | 0 |
+| Every step | 0 | 0.94 |
+| Steps 1–5 | 0.40 | 0.86 |
+| Steps 1–8 (Start only) | 0.35 | 0.90 |
+| Steps 1–11 | 0.29 | 0.92 |
+| Steps 9–15 (End only) | 0.86 | 0.32 |
+| Every step, other noise | 0.99 | 1.22 |
+
+(distance between mel spectra: 0 is the same sound; the last row shows how far a song moves when only the starting noise changes.) In words: the LoRA's imprint is made almost entirely in the first steps. With **Start only** the song stays close to the one with the LoRA always on, and the original model finishes the detail; with **End only** the song stays almost that of the original model. The numbers say how much changes, not whether it is better: whether Start only sounds cleaner is for your ear, and this is one song with one LoRA.
+
+Inside the studio, with steps 1–8 chosen from the card, a sung 60-second song took 23 seconds and a 3-minute one 48, with no errors (20 seconds for the 60-second one with every step). Video memory went from 18.8 to 22 GB of 24: it fits, with about 2.5 GB to spare.
+
 ### When a copy of the model is still made
 
 In these cases the button reads **Apply and restart the engine**, and the studio does what earlier versions did: it builds a copy with the LoRA merged in and restarts the engine on it, which is ready again in two to three minutes. Generations in progress stop. **Prepare for the next start** saves the choice (and builds the copy) without restarting.
@@ -132,7 +163,7 @@ The server listens on the loopback address only. It forwards generation, history
 | `POST /api/sessions/{id}/song` | Change title and rating |
 | `POST /api/sessions/{id}/retake` | A new song that keeps the start up to `seconds` |
 | `GET /studio/workspace` | Projects, presets and the project of each song |
-| `GET /studio/adapters` | The LoRAs (each with its `kind`, `lm` or `dit`), the one in use, the one chosen for the next start, the LoRA folder, `live`: whether a choice is applied at once, `dit`: the DiT LoRA in use and the one for the next start, `ditLive`: whether a DiT LoRA is applied at once, `ditRuntime`: whether the engine changes the DiT while it runs (no copy), `ditProblem`: why the chosen DiT LoRA is not playing. A LoRA read from the trainer's runs folder also has its `epoch`, `tokenizer`, `held` (held-out loss) and `best` |
+| `GET /studio/adapters` | The LoRAs (each with its `kind`, `lm` or `dit`), the one in use, the one chosen for the next start, the LoRA folder, `live`: whether a choice is applied at once, `dit`: the DiT LoRA in use and the one for the next start, `ditLive`: whether a DiT LoRA is applied at once, `ditRuntime`: whether the engine changes the DiT while it runs (no copy), `ditProblem`: why the chosen DiT LoRA is not playing, `ditSteps`: the number of solver steps (15; a DiT choice that acts in a part of them has `first` and `last`). A LoRA read from the trainer's runs folder also has its `epoch`, `tokenizer`, `held` (held-out loss) and `best` |
 | `POST /studio/adapters` | Import, choose, LoRA folder, restart, trigger word, DiT LoRA (header `X-Studio: adapters`) |
 | `POST /studio/engine?unload` | Stops the engine and frees the graphics memory (header `X-Studio: engine`); answers like `/studio/status`, with `readiness: "unloaded"` |
 | `POST /studio/engine?reload` | Starts the engine again (same header); the answer comes at once, with `readiness: "warming"` |
@@ -223,6 +254,8 @@ curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}'
 # a LoRA for the DiT ("" is the original DiT): in use from the next song when the answer has "live": true;
 # otherwise (low-VRAM mode) a copy of the DiT is built and the engine uses it after a restart
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:my_run/my_run_dit_lora-e04","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
+# the same LoRA in steps 1 to 8 of 15 only ("first" and "last"; leave them out for every step)
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:my_run/my_run_dit_lora-e04","scale":1,"first":1,"last":8}' "http://127.0.0.1:8780/studio/adapters?dit"
 ```
 
 In PowerShell use `curl.exe` and mind the quoting of JSON bodies.
@@ -235,6 +268,8 @@ node --test
 ```
 
 The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They do not start the engine and do not run FFmpeg.
+
+The choice of steps of a sound LoRA has its own check, run with the engine's Python on a small made-up model (no graphics card needed): `python -I tests/dit_lora_window_test.py` from `app`. At each call of the model it checks which weights are in place.
 
 ## Licence and responsible use
 

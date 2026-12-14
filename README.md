@@ -4,7 +4,7 @@
 
 A local studio for writing, listening to and exporting songs with [ACE Music](https://acemusic.ai/) V1 Flash, with a **LoRA** button for the LoRAs made with [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
-The studio is a web page served from your own computer. It sends your requests to the official ACE Music engine through the engine's HTTP API, and adds what the engine does not have: projects, presets, bookmarks, A/B comparison, tagged exports, an audio converter and LoRA loading. The interface is in English, with Italian available from the menu at the top right.
+The studio is a web page served from your own computer. It sends your requests to the official ACE Music engine through the engine's HTTP API, and adds what the engine does not have: projects, presets, bookmarks, A/B comparison, tagged exports, an audio converter, mastering, separate tracks (stems), help with lyrics and style from your own Ollama, and LoRA loading. The interface is in English, with Italian available from the menu at the top right.
 
 This is an independent community project. It is not made or endorsed by the makers of ACE Music, and it does not include the engine or the model: the installer downloads both from their official sources.
 
@@ -14,7 +14,9 @@ This is an independent community project. It is not made or endorsed by the make
 - An NVIDIA graphics card. Developed and tested on Windows 11 with an RTX 4090 (24 GB) only. The installer downloads the full-precision (BF16) weights; on cards with less memory the engine may not fit
 - About 10 GB of disk space for the model weights, a few more for the engine's Python environment, and about 4 GB more only if a LoRA on the language model has to be merged into a copy of the model, or about 6 GB for a LoRA on the DiT (see [LoRA](#lora))
 - [Pinokio](https://pinokio.co/), or Node.js 22.13 or later. The studio itself needs no npm packages and no Python
-- Optional: FFmpeg on the `PATH`, to write artist, album and cover into exported MP3 and FLAC files and to [convert audio files](#convert-audio)
+- FFmpeg, for [mastering](#mastering), the waveform, [separate tracks](#separate-tracks-stems), [converting audio files](#convert-audio) and writing artist, album and cover into exported MP3 and FLAC files. Pinokio comes with it; without Pinokio, put it on the `PATH` or name it with the `FREQUENZA_FFMPEG` variable. Without FFmpeg the rest of the studio works and these parts say what is missing
+- Optional: about 84 MB for Demucs, downloaded by the studio the first time you ask for [separate tracks](#separate-tracks-stems), and about 110 MB for the stems of each three-minute song
+- Optional: [Ollama](https://ollama.com/) on the same computer with a model of your choice, for the [writing help](#writing-help-and-simple-mode). The studio does not install it and does not download models
 
 ## Using it in Pinokio
 
@@ -22,9 +24,9 @@ This is an independent community project. It is not made or endorsed by the make
 2. Press **Start**. **Open the studio** appears as soon as the page is available. Wait until the state at the top says **Engine ready** (one or two minutes the first time).
 3. For a first try press **Load an example** and generate one 30-second variation. The player plays the preview while the song is still being made.
 
-**Update** pulls this repository and installs the latest official engine. **Reset** removes only the local installation of the engine; the model weights, your songs and your LoRAs are kept.
+**Update** pulls this repository and installs the latest official engine. **Reset** removes only the local installation of the engine (and the downloaded copy of Demucs, which the studio fetches again when you ask for stems); the model weights, your songs with their masters and stems, and your LoRAs are kept.
 
-Under Pinokio the weights live in `<Pinokio home>/checkpoints/ACE-Music-V1-Flash`, outside the launcher folder, so they survive a reinstall. Your songs are in `app/data/songs`, projects and presets in `app/data/studio.sqlite`, LoRAs in `app/data/adapters`.
+Under Pinokio the weights live in `<Pinokio home>/checkpoints/ACE-Music-V1-Flash`, outside the launcher folder, so they survive a reinstall. Your songs are in `app/data/songs`, projects and presets in `app/data/studio.sqlite`, LoRAs in `app/data/adapters`, masters in `app/data/masters`, stems in `app/data/stems`.
 
 ## Using it without Pinokio
 
@@ -72,6 +74,44 @@ While the model is unloaded the state reads *Model unloaded · VRAM free* and Ge
 3. Press **Convert**. The browser saves the new file under the name of the original, with the new extension.
 
 The conversion is done on your computer by FFmpeg, which has to be on the `PATH` (or named by the `FREQUENZA_FFMPEG` variable); the window lists only the formats your FFmpeg can write. Nothing is sent anywhere and the engine is not involved, so it works while the engine is loading or off. Title, artist and album are kept; the cover picture is kept in MP3 and FLAC. The studio keeps the converted file in its data folder only until the next conversion, or for fifteen minutes, and converts one file at a time.
+
+## Mastering
+
+**Mastering**, in the details of a finished song, brings it to the right loudness for listening and polishes its tone. The song itself never changes: the master is one more file, one per song.
+
+1. Open the song, unfold **Mastering** and press **Create the master**.
+2. Choose a **character**: Neutral (loudness and limiter only), Clean, Warm, Bright, Punchy or Vocal forward.
+3. Choose the **loudness**: −16, −14, −12, −10 or −9 LUFS. Streaming services bring everything to about −14 LUFS, so louder than that does not sound louder there, only more compressed.
+4. **Fine tuning** holds lows and highs (±4 dB), the compression, the stereo width and the peak ceiling (−2, −1 or −0.5 dB true peak).
+5. Press **Create the master**. The window shows loudness, true peak and loudness range before and after, says how much the limiter had to work, and plays the original and the master from the same point. **Compare at equal loudness** turns the louder one down by the measured difference, so that you judge the tone and not the volume.
+
+The master can be downloaded as MP3, FLAC or WAV, with the same tags as the song's exports. It is made on your computer by FFmpeg (tone, gentle compressor, gain, then a limiter that works at four times the sample rate) and measured with FFmpeg's EBU R128 meter; the studio makes up to three passes, correcting the gain after each, to land within 0.3 LU of the loudness asked for; when the limiter cannot give more, the window says so. Masters live in `app/data/masters`.
+
+## The waveform of a song
+
+The details of a finished song show its waveform: how loud it is along its length. Click a point to listen from there; the arrow keys move by five seconds. When the song can be regenerated from a point, **Regenerate from …** under the waveform fills in the cut at the position of the cursor; **Regenerate** is still yours to press.
+
+## Separate tracks (stems)
+
+**Separate tracks (stems)**, in the details of a finished song, splits it into four tracks: vocals, drums, bass and all the other instruments together.
+
+1. The first time, press **Download Demucs**. The studio downloads three files into `app/.engine/stems` (about 84 MB): two small Python packages from PyPI and the `htdemucs` model from Meta's servers. Each file is checked against a SHA-256 written in the studio's code. [Demucs](https://github.com/adefossez/demucs) is MIT-licensed.
+2. Press **Separate the tracks**. On the development machine a 3-minute song takes about a minute; you can close the window, the work goes on.
+3. The window plays the four tracks together, each with its volume, **Solo** and **Mute**; **Without vocals** and **Vocals only** are one press away. Each track, and the instrumental (the song without the vocals), can be downloaded as MP3, FLAC or WAV.
+
+Demucs runs with the engine's own Python, which already has PyTorch, and **on the processor**: the graphics card stays with the music engine. Nothing is installed into the engine's environment: the two packages are unpacked in the studio's folder and added to the import path only for that run. The separation is not perfect: a track can keep a shadow of the others. The stems of a song take about 110 MB for three minutes and live in `app/data/stems`; **Delete the tracks** removes them. It needs FFmpeg and an engine that has been started at least once.
+
+## Writing help and simple mode
+
+If you use [Ollama](https://ollama.com/) on the same computer, the studio can ask one of **your** models for the words. Nothing is installed or downloaded for this, and no key is needed: the studio only talks to an Ollama at a loopback address (`http://127.0.0.1:11434` by default), and the whole part stays hidden when it is not there.
+
+- Write a few words in **Your idea** at the top of the composition, then **✎ Write from the idea** under the description or above the lyrics. The model writes into the box while you watch; **Stop** interrupts it and **Undo what it wrote** puts back what was there.
+- **Tidy up the lyrics** keeps your words and adds the section tags, breaks over-long lines and repeats the chorus word for word.
+- **Simple** (next to **Full**) leaves only the idea, the song type, the length and the number of variations: **Create song** has the model write title, description and lyrics and sends the song straight to the engine.
+
+Press the button with the gear to choose the model and where it runs. **On the processor** (the default) is slower, but leaves the graphics card to the music engine; **Ollama decides** is faster when the card has room, but a second model on a card that already holds the engine can make a song fail. Models that Ollama runs on its own servers are marked: with those, the idea and the lyrics leave your computer.
+
+The model is told how ACE Music wants its two texts: the description in English, in a few sentences, without the name of any artist, band or song; the lyrics with the section tags, lines of similar length, and original words only. What it writes is a draft: read it before you generate. How good it is depends on the model you chose. The settings are kept in `app/data/writer.json`.
 
 ## LoRA
 
@@ -170,6 +210,21 @@ The server listens on the loopback address only. It forwards generation, history
 | `GET /studio/convert` | The formats FFmpeg can write here, each with its quality choices |
 | `POST /studio/convert?format=mp3&quality=320` | Converts the audio file sent as the body (header `X-Studio: convert`); answers `id`, `format` and `bytes` |
 | `GET /studio/convert?get=ID&download=Name` | The converted file, as a download |
+| `GET /studio/master` | The mastering choices (`presets`, `loudness`, `ceilings`, `defaults`), whether FFmpeg is there (`available`) and the `ids` of the songs that have a master |
+| `GET /studio/master/ID` | `master`: the settings and the measures before and after, or `null` |
+| `POST /studio/master/ID` | Makes the master of a song (header `X-Studio: master`; JSON body with `preset`, `loudness`, `ceiling`, `compression`, `bass`, `treble`, `width`, all optional) |
+| `POST /studio/master/ID/remove` | Deletes the master (header `X-Studio: master`) |
+| `GET /studio/master/ID/audio` | The master as FLAC; with `?download=Name&format=mp3` (or `flac`, `wav`) as a download |
+| `GET /studio/waveform/ID` | The waveform of a song: `seconds`, and `peaks` and `levels` from 0 to 255 for at most 1000 slices; `?master` for its master |
+| `GET /studio/stems` | Whether stems can be made (`available`), the state of the Demucs download (`kit`), the song being separated (`busy`) and the `ids` of the songs that have stems |
+| `POST /studio/stems/kit` | Downloads Demucs into the studio's folder (header `X-Studio: stems`); follow it with `GET /studio/stems` |
+| `GET /studio/stems/ID` | The same state, plus `stems` (the facts of the song's stems, or `null`) and `job` with its `progress` |
+| `POST /studio/stems/ID` | Starts separating a song and answers at once (header `X-Studio: stems`) |
+| `POST /studio/stems/cancel`, `POST /studio/stems/ID/remove` | Stops the separation; deletes the stems of a song |
+| `GET /studio/stems/ID/vocals` | One stem as FLAC (`vocals`, `drums`, `bass`, `other`); with `?download=Name&format=mp3` as a download, where `instrumental` is the song without the vocals |
+| `GET /studio/writer` | The writing help: its `settings`, whether Ollama answers (`reachable`), its `models` and the `languages` offered |
+| `POST /studio/writer/settings` | Saves `url`, `model` and `device` (`cpu` or `auto`) (header `X-Studio: writer`) |
+| `POST /studio/writer/caption` | Has the model write the description (also `/lyrics`, `/fix`, `/song`; header `X-Studio: writer`; JSON body with `idea`, `language`, `duration`, `instrumental`, `title`, `caption`, `lyrics`). The answer is lines of JSON: `{"text": …}` while it writes, then `{"done": …}` or `{"error": …}` |
 
 ### JavaScript
 
@@ -240,6 +295,20 @@ curl http://127.0.0.1:8780/api/sessions/ID/flac -o song.flac
 curl -X POST -H "X-Studio: convert" -H "Content-Type: application/octet-stream" --data-binary @song.flac "http://127.0.0.1:8780/studio/convert?format=mp3&quality=320"
 curl "http://127.0.0.1:8780/studio/convert?get=ID" -o song.mp3
 
+# master a song at -14 LUFS with the Clean character, then download the master as MP3
+curl -X POST -H "X-Studio: master" -H "Content-Type: application/json" -d '{"preset":"clean","loudness":-14}' http://127.0.0.1:8780/studio/master/ID
+curl "http://127.0.0.1:8780/studio/master/ID/audio?download=Song&format=mp3" -o song-master.mp3
+
+# stems: download Demucs once, start the separation, follow it, then download the instrumental
+curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/kit
+curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/ID
+curl http://127.0.0.1:8780/studio/stems/ID
+curl "http://127.0.0.1:8780/studio/stems/ID/instrumental?download=Song&format=flac" -o song-instrumental.flac
+
+# writing help: choose one of the models of your Ollama, then have it write lyrics from an idea
+curl -X POST -H "X-Studio: writer" -H "Content-Type: application/json" -d '{"url":"http://127.0.0.1:11434","model":"NAME-OF-YOUR-MODEL","device":"cpu"}' http://127.0.0.1:8780/studio/writer/settings
+curl -N -X POST -H "X-Studio: writer" -H "Content-Type: application/json" -d '{"idea":"a rock ballad about coming home","language":"English","duration":120}' http://127.0.0.1:8780/studio/writer/lyrics
+
 # LoRAs: list, import a file, choose it at strength 1 (the answer has "live": true when it is in use at once),
 # restart the engine (only needed when "live" is false)
 curl http://127.0.0.1:8780/studio/adapters
@@ -267,7 +336,7 @@ cd app
 node --test
 ```
 
-The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They do not start the engine and do not run FFmpeg.
+The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They do not start the engine and do not run FFmpeg. Mastering, the waveform, the stems and the writing help have no tests in this repository yet.
 
 The choice of steps of a sound LoRA has its own check, run with the engine's Python on a small made-up model (no graphics card needed): `python -I tests/dit_lora_window_test.py` from `app`. At each call of the model it checks which weights are in place.
 

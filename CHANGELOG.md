@@ -5,6 +5,25 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 ## Unreleased
 
 ### Added
+- **Mastering.** In the details of a finished song, Mastering brings it to a chosen loudness (−16 to −9 LUFS) with a
+  tone character (Neutral, Clean, Warm, Bright, Punchy, Vocal forward), optional lows, highs, compression and stereo
+  width, and a limiter under a true-peak ceiling. FFmpeg does the work and measures loudness, true peak and range
+  before and after; the window compares the original and the master by ear at equal loudness. One master per song,
+  downloadable as MP3, FLAC or WAV; the song itself is never changed. Routes under `/studio/master`.
+- **The waveform of a song** in its details: click to listen from a point, and Regenerate from … prepares the cut at
+  the cursor. `GET /studio/waveform/ID`.
+- **Separate tracks (stems).** A finished song can be split into vocals, drums, bass and other instruments with
+  Demucs (MIT). The studio downloads Demucs once into `app/.engine/stems` (about 84 MB, each file checked against
+  its SHA-256) and runs it with the engine's Python on the processor, without installing anything into the engine's
+  environment. The window plays the four tracks together with volume, Solo and Mute, and downloads each track or
+  the instrumental. Routes under `/studio/stems`.
+- **Writing help and simple mode.** With an Ollama on the same computer, one of your own models writes the music
+  description, the lyrics, a tidy-up of your lyrics, or, in Simple mode, a whole song from one idea, which then goes
+  straight to the engine. The studio talks only to a loopback address, needs no key and downloads nothing; by
+  default the model is kept on the processor. Hidden when Ollama is not used. Routes under `/studio/writer`.
+
+  These four were brought over from the author's working copy and have **not been run in this edition yet**: they
+  are on the `new-features` branch until they have been.
 - **A sound LoRA in a part of the steps only** (experimental). In the Sound card of the LoRA window, **Steps it acts
   in** makes a run-time DiT LoRA work in some of the 15 solver steps: All, Start only (1–8), End only (9–15), or
   your own first and last step. Outside the chosen steps the original DiT plays: the plugin keeps the original

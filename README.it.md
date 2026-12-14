@@ -4,7 +4,7 @@
 
 Uno studio locale per scrivere, ascoltare ed esportare canzoni con [ACE Music](https://acemusic.ai/) V1 Flash, con il pulsante **LoRA** per i LoRA fatti con [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
-Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, esportazioni con i metadati, un convertitore audio e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
+Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, esportazioni con i metadati, un convertitore audio, mastering, tracce separate (stem), aiuto per testo e stile dal tuo Ollama e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
 
 È un progetto indipendente della comunità. Non è fatto né approvato da chi produce ACE Music e non contiene né il motore né il modello: l'installazione li scarica entrambi dalle fonti ufficiali.
 
@@ -14,7 +14,9 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 - Una scheda grafica NVIDIA. Sviluppato e provato solo su Windows 11 con una RTX 4090 (24 GB). L'installazione scarica i pesi a precisione piena (BF16); con schede con meno memoria il motore potrebbe non starci
 - Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA sul modello di composizione va fuso in una copia del modello, oppure circa 6 GB per un LoRA sul DiT (vedi [LoRA](#lora))
 - [Pinokio](https://pinokio.co/), oppure Node.js 22.13 o successivo. Lo studio in sé non richiede pacchetti npm né Python
-- Facoltativo: FFmpeg nel `PATH`, per scrivere artista, album e copertina negli MP3 e FLAC esportati e per [convertire file audio](#converti-audio)
+- FFmpeg, per il [mastering](#mastering), la forma d'onda, le [tracce separate](#tracce-separate-stem), [convertire file audio](#converti-audio) e scrivere artista, album e copertina negli MP3 e FLAC esportati. Pinokio lo ha già; senza Pinokio mettilo nel `PATH` oppure indicalo con la variabile `FREQUENZA_FFMPEG`. Senza FFmpeg il resto dello studio funziona e queste parti dicono che cosa manca
+- Facoltativo: circa 84 MB per Demucs, che lo studio scarica la prima volta che chiedi le [tracce separate](#tracce-separate-stem), e circa 110 MB per gli stem di ogni brano di tre minuti
+- Facoltativo: [Ollama](https://ollama.com/) sullo stesso computer con un modello a tua scelta, per l'[aiuto alla scrittura](#aiuto-alla-scrittura-e-modalità-semplice). Lo studio non lo installa e non scarica modelli
 
 ## Uso in Pinokio
 
@@ -22,7 +24,7 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 2. Premi **Start**. La voce **Open the studio** compare appena la pagina è disponibile. Aspetta che lo stato in alto dica **Motore pronto** (uno o due minuti la prima volta).
 3. Per una prima prova premi **Carica un esempio** e genera una variante da 30 secondi. Il lettore fa sentire l'anteprima mentre la canzone è ancora in lavorazione.
 
-**Update** aggiorna questo repository e installa l'ultimo motore ufficiale. **Reset** rimuove solo l'installazione locale del motore; i pesi del modello, le tue canzoni e i tuoi LoRA restano.
+**Update** aggiorna questo repository e installa l'ultimo motore ufficiale. **Reset** rimuove solo l'installazione locale del motore (e la copia scaricata di Demucs, che lo studio riprende quando chiedi gli stem); i pesi del modello, le tue canzoni con i loro master e stem, e i tuoi LoRA restano.
 
 In Pinokio i pesi stanno in `<cartella di Pinokio>/checkpoints/ACE-Music-V1-Flash`, fuori dalla cartella del launcher, così sopravvivono a una reinstallazione. Le canzoni sono in `app/data/songs`, progetti e preset in `app/data/studio.sqlite`, i LoRA in `app/data/adapters`.
 
@@ -72,6 +74,44 @@ Mentre il modello è scaricato lo stato dice *Modello scaricato · VRAM libera* 
 3. Premi **Converti**. Il browser salva il nuovo file con il nome dell'originale e la nuova estensione.
 
 La conversione la fa FFmpeg sul tuo computer: deve essere nel `PATH` (oppure indicato dalla variabile `FREQUENZA_FFMPEG`); la finestra elenca solo i formati che il tuo FFmpeg sa scrivere. Niente viene mandato altrove e il motore non c'entra, quindi funziona anche mentre il motore si sta caricando o è spento. Titolo, artista e album vengono conservati; la copertina viene conservata in MP3 e FLAC. Lo studio tiene il file convertito nella sua cartella dei dati solo fino alla conversione successiva, o per quindici minuti, e converte un file alla volta.
+
+## Mastering
+
+**Mastering**, nel dettaglio di un brano finito, lo porta al volume giusto per l'ascolto e ne rifinisce il timbro. Il brano non cambia mai: il master è un file in più, uno per brano.
+
+1. Apri il brano, apri **Mastering** e premi **Crea il master**.
+2. Scegli un **carattere**: Neutro (solo volume e limiter), Pulito, Caldo, Brillante, Potente o Voce avanti.
+3. Scegli il **volume**: −16, −14, −12, −10 o −9 LUFS. I servizi di streaming riportano tutto a circa −14 LUFS: più forte di così lì non suona più forte, solo più compresso.
+4. **Ritocchi** contiene bassi e alti (±4 dB), la compressione, il fronte stereo e il picco massimo (−2, −1 o −0,5 dB di picco vero).
+5. Premi **Crea il master**. La finestra mostra volume, picco vero ed escursione prima e dopo, dice quanto ha dovuto lavorare il limiter e fa ascoltare l'originale e il master dallo stesso punto. **Confronta a pari volume** abbassa il più forte della differenza misurata, così giudichi il timbro e non il volume.
+
+Il master si scarica in MP3, FLAC o WAV, con gli stessi metadati delle esportazioni del brano. Lo fa FFmpeg sul tuo computer (timbro, compressore leggero, guadagno, poi un limiter che lavora a quattro volte la frequenza di campionamento) e lo misura il misuratore EBU R128 di FFmpeg; lo studio fa fino a tre passate, correggendo il guadagno dopo ognuna, per arrivare entro 0,3 LU dal volume richiesto; quando il limiter non può dare di più, la finestra lo dice. I master stanno in `app/data/masters`.
+
+## La forma d'onda del brano
+
+Il dettaglio di un brano finito mostra la sua forma d'onda: quanto è forte lungo la sua durata. Un clic fa ascoltare da quel punto; le frecce spostano di cinque secondi. Quando il brano si può rigenerare da un punto, **Rigenera da …** sotto la forma d'onda prepara il taglio alla posizione del cursore; **Rigenera** resta da premere a te.
+
+## Tracce separate (stem)
+
+**Tracce separate (stem)**, nel dettaglio di un brano finito, lo divide in quattro tracce: voce, batteria, basso e tutti gli altri strumenti insieme.
+
+1. La prima volta premi **Scarica Demucs**. Lo studio scarica tre file in `app/.engine/stems` (circa 84 MB): due piccoli pacchetti Python da PyPI e il modello `htdemucs` dai server di Meta. Ogni file viene controllato con uno SHA-256 scritto nel codice dello studio. [Demucs](https://github.com/adefossez/demucs) ha licenza MIT.
+2. Premi **Separa le tracce**. Sulla macchina di sviluppo un brano di 3 minuti richiede circa un minuto; puoi chiudere la finestra, il lavoro continua.
+3. La finestra fa ascoltare le quattro tracce insieme, ognuna con il suo volume, **Solo** e **Muto**; **Senza voce** e **Solo voce** sono a un clic. Ogni traccia, e lo strumentale (il brano senza la voce), si scarica in MP3, FLAC o WAV.
+
+Demucs gira con il Python del motore, che ha già PyTorch, e **sul processore**: la scheda video resta al motore musicale. Nell'ambiente del motore non viene installato niente: i due pacchetti vengono scompattati nella cartella dello studio e aggiunti al percorso di importazione solo per quel lavoro. La separazione non è perfetta: in una traccia può restare un'ombra delle altre. Gli stem di un brano occupano circa 110 MB per tre minuti e stanno in `app/data/stems`; **Elimina le tracce** li toglie. Servono FFmpeg e un motore avviato almeno una volta.
+
+## Aiuto alla scrittura e modalità semplice
+
+Se usi [Ollama](https://ollama.com/) sullo stesso computer, lo studio può chiedere le parole a uno dei **tuoi** modelli. Per questo non viene installato né scaricato niente e non serve nessuna chiave: lo studio parla solo con un Ollama a un indirizzo di loopback (`http://127.0.0.1:11434` se non lo cambi), e tutta questa parte resta nascosta quando Ollama non c'è.
+
+- Scrivi poche parole in **La tua idea** in cima alla composizione, poi **✎ Scrivi dall'idea** sotto la descrizione o sopra il testo. Il modello scrive nella casella mentre lo guardi; **Ferma** lo interrompe e **Annulla quello che ha scritto** rimette quello che c'era.
+- **Sistema il testo** tiene le tue parole e aggiunge i tag delle sezioni, spezza i versi troppo lunghi e ripete il ritornello parola per parola.
+- **Semplice** (accanto a **Completa**) lascia solo l'idea, il tipo di canzone, la durata e il numero di varianti: **Crea canzone** fa scrivere al modello titolo, descrizione e testo e manda subito la canzone al motore.
+
+Premi il pulsante con l'ingranaggio per scegliere il modello e dove farlo girare. **Sul processore** (la scelta iniziale) è più lento, ma lascia la scheda video al motore musicale; **Decide Ollama** è più veloce quando la scheda ha spazio, ma un secondo modello su una scheda che contiene già il motore può far fallire una canzone. I modelli che Ollama fa girare sui propri server sono segnalati: con quelli l'idea e il testo escono dal tuo computer.
+
+Al modello viene spiegato come ACE Music vuole i suoi due testi: la descrizione in inglese, in poche frasi, senza il nome di artisti, gruppi o canzoni; il testo con i tag delle sezioni, versi di lunghezza simile e solo parole originali. Quello che scrive è una bozza: leggila prima di generare. La qualità dipende dal modello che hai scelto. Le impostazioni stanno in `app/data/writer.json`.
 
 ## LoRA
 
@@ -170,6 +210,21 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `GET /studio/convert` | I formati che FFmpeg sa scrivere qui, ognuno con le sue scelte di qualità |
 | `POST /studio/convert?format=mp3&quality=320` | Converte il file audio mandato come corpo (intestazione `X-Studio: convert`); risponde con `id`, `format` e `bytes` |
 | `GET /studio/convert?get=ID&download=Nome` | Il file convertito, come download |
+| `GET /studio/master` | Le scelte del mastering (`presets`, `loudness`, `ceilings`, `defaults`), se FFmpeg c'è (`available`) e gli `ids` dei brani che hanno un master |
+| `GET /studio/master/ID` | `master`: le impostazioni e le misure prima e dopo, oppure `null` |
+| `POST /studio/master/ID` | Crea il master di un brano (intestazione `X-Studio: master`; corpo JSON con `preset`, `loudness`, `ceiling`, `compression`, `bass`, `treble`, `width`, tutti facoltativi) |
+| `POST /studio/master/ID/remove` | Elimina il master (intestazione `X-Studio: master`) |
+| `GET /studio/master/ID/audio` | Il master in FLAC; con `?download=Nome&format=mp3` (o `flac`, `wav`) come download |
+| `GET /studio/waveform/ID` | La forma d'onda di un brano: `seconds`, e `peaks` e `levels` da 0 a 255 per al massimo 1000 fette; `?master` per il suo master |
+| `GET /studio/stems` | Se gli stem si possono fare (`available`), lo stato del download di Demucs (`kit`), il brano in lavorazione (`busy`) e gli `ids` dei brani che hanno gli stem |
+| `POST /studio/stems/kit` | Scarica Demucs nella cartella dello studio (intestazione `X-Studio: stems`); seguilo con `GET /studio/stems` |
+| `GET /studio/stems/ID` | Lo stesso stato, più `stems` (i dati degli stem del brano, oppure `null`) e `job` con il suo `progress` |
+| `POST /studio/stems/ID` | Avvia la separazione di un brano e risponde subito (intestazione `X-Studio: stems`) |
+| `POST /studio/stems/cancel`, `POST /studio/stems/ID/remove` | Ferma la separazione; elimina gli stem di un brano |
+| `GET /studio/stems/ID/vocals` | Uno stem in FLAC (`vocals`, `drums`, `bass`, `other`); con `?download=Nome&format=mp3` come download, dove `instrumental` è il brano senza la voce |
+| `GET /studio/writer` | L'aiuto alla scrittura: le sue `settings`, se Ollama risponde (`reachable`), i suoi `models` e le `languages` proposte |
+| `POST /studio/writer/settings` | Salva `url`, `model` e `device` (`cpu` o `auto`) (intestazione `X-Studio: writer`) |
+| `POST /studio/writer/caption` | Fa scrivere al modello la descrizione (anche `/lyrics`, `/fix`, `/song`; intestazione `X-Studio: writer`; corpo JSON con `idea`, `language`, `duration`, `instrumental`, `title`, `caption`, `lyrics`). La risposta è a righe JSON: `{"text": …}` mentre scrive, poi `{"done": …}` oppure `{"error": …}` |
 
 ### JavaScript
 
@@ -240,6 +295,20 @@ curl http://127.0.0.1:8780/api/sessions/ID/flac -o brano.flac
 curl -X POST -H "X-Studio: convert" -H "Content-Type: application/octet-stream" --data-binary @brano.flac "http://127.0.0.1:8780/studio/convert?format=mp3&quality=320"
 curl "http://127.0.0.1:8780/studio/convert?get=ID" -o brano.mp3
 
+# master di un brano a -14 LUFS con il carattere Pulito ("clean"), poi scarica il master in MP3
+curl -X POST -H "X-Studio: master" -H "Content-Type: application/json" -d '{"preset":"clean","loudness":-14}' http://127.0.0.1:8780/studio/master/ID
+curl "http://127.0.0.1:8780/studio/master/ID/audio?download=Brano&format=mp3" -o brano-master.mp3
+
+# stem: scarica Demucs una volta, avvia la separazione, seguila, poi scarica lo strumentale
+curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/kit
+curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/ID
+curl http://127.0.0.1:8780/studio/stems/ID
+curl "http://127.0.0.1:8780/studio/stems/ID/instrumental?download=Brano&format=flac" -o brano-strumentale.flac
+
+# aiuto alla scrittura: scegli uno dei modelli del tuo Ollama, poi fagli scrivere un testo da un'idea
+curl -X POST -H "X-Studio: writer" -H "Content-Type: application/json" -d '{"url":"http://127.0.0.1:11434","model":"NOME-DEL-TUO-MODELLO","device":"cpu"}' http://127.0.0.1:8780/studio/writer/settings
+curl -N -X POST -H "X-Studio: writer" -H "Content-Type: application/json" -d '{"idea":"una ballata rock sul tornare a casa","language":"Italiano","duration":120}' http://127.0.0.1:8780/studio/writer/lyrics
+
 # LoRA: elenco, importa un file, sceglilo a intensità 1 (la risposta ha "live": true quando è in uso da subito),
 # riavvia il motore (serve solo quando "live" è false)
 curl http://127.0.0.1:8780/studio/adapters
@@ -267,7 +336,7 @@ cd app
 node --test
 ```
 
-I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg.
+I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg. Mastering, forma d'onda, stem e aiuto alla scrittura non hanno ancora test in questo repository.
 
 La scelta dei passi di un LoRA sul suono ha un controllo suo, da eseguire con il Python del motore su un piccolo modello inventato (non serve la scheda video): `python -I tests/dit_lora_window_test.py` da `app`. A ogni chiamata del modello controlla quali pesi sono al loro posto.
 

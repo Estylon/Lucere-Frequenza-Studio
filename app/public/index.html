@@ -157,6 +157,11 @@
           <p id="detail-caption" class="detail-caption"></p>
           <dl id="detail-meta" class="meta"></dl>
           <div class="detail-progress" id="progress-box" hidden><progress id="generation-progress" max="1"></progress><p id="generation-text"></p></div>
+          <div class="track-wave" id="track-wave" hidden>
+            <canvas id="wave-canvas" role="slider" tabindex="0" aria-label="Waveform of the song: click to listen from a point, arrow keys to move" aria-valuemin="0" data-i18n-attr="aria-label:wave.aria"></canvas>
+            <div class="wave-row"><span id="wave-hint"></span><button type="button" class="secondary" id="wave-cut" hidden>Regenerate from here</button></div>
+            <p class="wave-note" id="wave-note" hidden data-i18n="wave.note">The sections come from the score: their position is approximate, usually within 1–2 seconds.</p>
+          </div>
           <div class="actions">
             <button type="button" class="secondary" id="reuse" data-i18n="detail.reuse">Reuse settings</button>
             <button type="button" class="secondary" id="pause-job" hidden data-i18n="detail.pause">Pause</button>
@@ -169,6 +174,18 @@
               <a class="secondary" data-download-format="wav" download data-i18n="download.wav">Download WAV</a>
             </div>
           </div>
+          <details class="detail-fold" id="master-fold" hidden>
+            <summary>Mastering</summary>
+            <p class="master-state" id="master-state"></p>
+            <div class="actions">
+              <button type="button" class="secondary" id="master-open">Create the master</button>
+              <div class="downloads" id="master-downloads" aria-label="Download the master" hidden data-i18n-attr="aria-label:master.downloads.aria">
+                <a class="secondary" data-master-format="mp3" download>Master MP3</a>
+                <a class="secondary" data-master-format="flac" download>Master FLAC</a>
+                <a class="secondary" data-master-format="wav" download>Master WAV</a>
+              </div>
+            </div>
+          </details>
           <details class="detail-fold" id="track-project-fold">
             <summary data-i18n="fold.project">Project and variations</summary>
             <div class="workspace-inline">
@@ -210,6 +227,55 @@
     </div>
   </main>
 
+  <dialog id="master-dialog" class="studio-dialog master-dialog" aria-labelledby="master-title">
+    <div class="section-head"><div><h2 id="master-title">Mastering</h2><p id="master-song"></p></div><button class="quiet" id="master-close" type="button" data-i18n="close">Close</button></div>
+    <p class="master-intro" data-i18n="master.intro">Brings the song to the right loudness for listening and polishes its tone, with FFmpeg on your computer. The original song does not change: the master is one more file, one per song.</p>
+    <div class="master-group" role="group" aria-labelledby="master-presets-title">
+      <span class="master-label" id="master-presets-title" data-i18n="master.character">Character</span>
+      <div id="master-presets" class="master-presets" role="radiogroup" aria-labelledby="master-presets-title"></div>
+      <p id="master-preset-about" class="master-about"></p>
+    </div>
+    <label class="field" data-i18n="master.loudness">Loudness<select id="master-loudness"></select><small data-i18n="master.loudness.hint">Spotify and YouTube bring everything to about −14 LUFS: louder than that does not sound louder there, only more compressed.</small></label>
+    <details class="master-more">
+      <summary data-i18n="master.more">Fine tuning</summary>
+      <label class="field master-slider"><span class="lora-strength-head"><span data-i18n="master.bass">Lows</span> <output id="master-bass-label">0</output></span><input type="range" id="master-bass" min="-4" max="4" step="0.5" value="0"></label>
+      <label class="field master-slider"><span class="lora-strength-head"><span data-i18n="master.treble">Highs</span> <output id="master-treble-label">0</output></span><input type="range" id="master-treble" min="-4" max="4" step="0.5" value="0"></label>
+      <label class="field" data-i18n="master.compression">Compression<select id="master-compression"></select><small data-i18n="master.compression.hint">Brings the quiet parts closer to the loud ones. With “None” only the limiter works.</small></label>
+      <label class="field" data-i18n="master.width">Stereo width<select id="master-width"></select></label>
+      <label class="field" data-i18n="master.ceiling">Peak ceiling<select id="master-ceiling"></select><small data-i18n="master.ceiling.hint">−1 dB leaves the margin needed when the file becomes an MP3 or is encoded again by streaming services.</small></label>
+    </details>
+    <div class="actions"><button class="primary" id="master-run" type="button">Create the master</button></div>
+    <p id="master-feedback" class="form-message" role="status" hidden></p>
+    <section id="master-result" aria-label="Result of the mastering" hidden data-i18n-attr="aria-label:master.result.aria">
+      <table class="master-table">
+        <thead><tr><td></td><th scope="col" data-i18n="master.before">Before</th><th scope="col" data-i18n="master.after">After</th></tr></thead>
+        <tbody id="master-rows"></tbody>
+      </table>
+      <p id="master-note" class="form-message"></p>
+      <div class="segmented compare-toggle" aria-label="Version being played" data-i18n-attr="aria-label:master.hear.aria">
+        <button type="button" id="master-hear-original" aria-pressed="false" data-i18n="master.original">Original</button>
+        <button type="button" id="master-hear-master" aria-pressed="true">Master</button>
+      </div>
+      <div class="compare-player">
+        <button type="button" class="secondary" id="master-play">Play</button>
+        <span id="master-position">0:00</span>
+        <input type="range" id="master-seek" min="0" max="1" value="0" step="0.05" aria-label="Position in the song" data-i18n-attr="aria-label:master.seek.aria">
+        <span id="master-duration">0:00</span>
+      </div>
+      <label class="master-level"><input type="checkbox" id="master-level" checked> <span data-i18n="master.level">Compare at equal loudness</span></label>
+      <p class="master-about" data-i18n="master.level.hint">The louder one always seems the better one. At equal loudness the master is turned down just enough: you hear only the difference in tone and dynamics. Untick to hear the real loudness.</p>
+      <div class="actions">
+        <div class="downloads" id="master-dialog-downloads" aria-label="Download the master" data-i18n-attr="aria-label:master.downloads.aria">
+          <a class="secondary" data-master-format="mp3" download data-i18n="master.get.mp3">Download MP3</a>
+          <a class="secondary" data-master-format="flac" download data-i18n="master.get.flac">Download FLAC</a>
+          <a class="secondary" data-master-format="wav" download data-i18n="master.get.wav">Download WAV</a>
+        </div>
+        <button type="button" class="quiet" id="master-remove">Delete the master</button>
+      </div>
+    </section>
+    <audio id="master-audio-original" preload="metadata"></audio>
+    <audio id="master-audio-master" preload="metadata"></audio>
+  </dialog>
   <dialog id="loader" class="studio-dialog lora-dialog" aria-labelledby="loader-title">
     <div class="section-head">
       <div><h2 id="loader-title">LoRA</h2><p data-i18n="loader.lead">One for the composition and one for the sound: they can be used together.</p></div>

@@ -68,7 +68,20 @@ const en = {
   'lora.wait': 'A song is being made or is waiting in the queue: wait until it is finished, then apply.',
   'lora.steps': 'Invalid steps: from step 1 to step {0}, the first not after the last.',
   'lora.steps-runtime': 'The choice of steps only works when the LoRA is loaded while the engine runs: not in low-VRAM mode, nor with a compiled DiT.',
-  'lora.folder': 'Folder not found. Write its full path, for example D:\\Music\\LoRA.'
+  'lora.folder': 'Folder not found. Write its full path, for example D:\\Music\\LoRA.',
+
+  'master.settings': 'Mastering settings not valid.',
+  'master.silent': 'This audio cannot be measured: it is empty or silent.',
+  'master.song': 'Song not valid.',
+  'master.busy': 'A mastering is already running: wait for it to finish.',
+  'master.failed': 'The mastering did not succeed: {0}',
+  'master.missing': 'This song has no master.',
+  'master.format': 'Unknown format.',
+  'master.ffmpeg': 'Mastering needs FFmpeg, and the studio did not find it.',
+  'master.engine': 'To create the master the engine must be running: the studio takes the audio of the song from it.',
+  'master.no-audio': 'This song has no audio yet to make a master from.',
+  'wave.ffmpeg': 'Drawing the waveform needs FFmpeg, and the studio did not find it.',
+  'wave.unreadable': 'This audio cannot be read to draw its waveform.'
 };
 
 const it = {
@@ -139,7 +152,20 @@ const it = {
   'lora.wait': 'C’è una canzone in corso o in coda: attendi che finisca, poi applica.',
   'lora.steps': 'Passi non validi: dal passo 1 al passo {0}, il primo non dopo l’ultimo.',
   'lora.steps-runtime': 'La scelta dei passi vale solo quando il LoRA è caricato mentre il motore gira: non con la modalità a poca memoria video né con il DiT compilato.',
-  'lora.folder': 'Cartella non trovata. Scrivi il percorso completo, per esempio D:\\Musica\\LoRA.'
+  'lora.folder': 'Cartella non trovata. Scrivi il percorso completo, per esempio D:\\Musica\\LoRA.',
+
+  'master.settings': 'Impostazioni del mastering non valide.',
+  'master.silent': 'Questo audio non si può misurare: è vuoto o è silenzio.',
+  'master.song': 'Brano non valido.',
+  'master.busy': 'C’è già un mastering in corso: attendi che finisca.',
+  'master.failed': 'Il mastering non è riuscito: {0}',
+  'master.missing': 'Questo brano non ha un master.',
+  'master.format': 'Formato sconosciuto.',
+  'master.ffmpeg': 'Per il mastering serve FFmpeg, e lo studio non l’ha trovato.',
+  'master.engine': 'Per creare il master serve il motore acceso: è da lì che lo studio prende l’audio del brano.',
+  'master.no-audio': 'Questo brano non ha ancora un audio da cui fare il master.',
+  'wave.ffmpeg': 'Per disegnare la forma d’onda serve FFmpeg, e lo studio non l’ha trovato.',
+  'wave.unreadable': 'Questo audio non si riesce a leggere per disegnarne la forma d’onda.'
 };
 
 export const catalogs = { en, it };

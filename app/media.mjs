@@ -155,3 +155,47 @@ export async function sendConverted({ id, res, disposition, signal }) {
   res.writeHead(200, { 'Content-Type': result.type, 'Content-Length': result.bytes, 'Content-Disposition': disposition(result.format), 'Cache-Control': 'no-store' });
   await pipeline(createReadStream(result.file), res, { signal });
 }
+
+// The shape of a song for drawing: the file is read as mono at 8 kHz and cut into at most `points` slices; for each
+// slice the highest sample (peaks) and the average level (levels), both from 0 to 255. input: a file or a URL.
+export function waveform(input, points = 1000, signal) {
+  if (!canTag) return Promise.reject(fail('wave.ffmpeg', 503));
+  const rate = 8000, block = 80;   // one reading every hundredth of a second
+  return new Promise((resolve, reject) => {
+    const proc = spawn(ffmpeg, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', input, '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, signal });
+    const highs = [], squares = [];
+    let rest = Buffer.alloc(0), high = 0, square = 0, count = 0, samples = 0, text = '';
+    proc.stdout.on('data', chunk => {
+      const data = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+      const whole = data.length - data.length % 2;
+      for (let offset = 0; offset < whole; offset += 2) {
+        const value = data.readInt16LE(offset);
+        high = Math.max(high, Math.abs(value));
+        square += value * value;
+        if (++count === block) {
+          highs.push(high);
+          squares.push(square);
+          high = square = count = 0;
+        }
+      }
+      samples += whole / 2;
+      rest = data.subarray(whole);
+    });
+    proc.stderr.setEncoding('utf8');
+    proc.stderr.on('data', part => { text = (text + part).slice(-1500); });
+    proc.once('error', reject);
+    proc.once('close', code => {
+      if (code !== 0 || !highs.length) return reject(fail('wave.unreadable', 422));
+      const slices = Math.min(points, highs.length), peaks = [], levels = [];
+      for (let index = 0; index < slices; index++) {
+        const from = Math.floor(index * highs.length / slices), to = Math.max(from + 1, Math.floor((index + 1) * highs.length / slices));
+        let top = 0, sum = 0;
+        for (let at = from; at < to; at++) { top = Math.max(top, highs[at]); sum += squares[at]; }
+        peaks.push(Math.min(255, Math.round(top / 32768 * 255)));
+        levels.push(Math.min(255, Math.round(Math.sqrt(sum / ((to - from) * block)) / 32768 * 255)));
+      }
+      resolve({ seconds: samples / rate, peaks, levels });
+    });
+  });
+}

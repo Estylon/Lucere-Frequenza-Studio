@@ -5,6 +5,7 @@ const byId = id => document.getElementById(id);
 const form = byId('song-form');
 const audio = byId('audio');
 const sampleRate = 48000;
+let masterDesk = null, waveDesk = null;   // mastering and waveform of the song, mounted at the end of this file
 const running = new Set(['created', 'queued', 'running', 'pausing']);
 const downloadable = new Set(['complete', 'paused', 'stopped']);
 const statusKeys = { created: 'queued', queued: 'queued', running: 'running', pausing: 'pausing', paused: 'paused', stopped: 'stopped', complete: 'complete', failed: 'failed' };
@@ -388,6 +389,8 @@ function renderDetail() {
   if (document.activeElement !== byId('track-name') && !byId('rename-fold').open) byId('track-name').value = title;
   notify('track-error', selection.error || '', true);
   workspace.paintSelection(selection);
+  masterDesk?.show(rendered && !active ? selection : null);
+  waveDesk?.show(rendered && !active ? selection : null);
   renderPlayer();
 }
 
@@ -1345,5 +1348,39 @@ onLanguage(() => {
   showDit();
   showConverter();
   workspace.relabel();
+  masterDesk?.relabel();
+  waveDesk?.relabel();
 });
 translatePage();
+
+// ---- Mastering ----
+// Loaded apart, like the parts below: if one of these files cannot be loaded, its entry simply does not appear.
+masterDesk = await import('./master.js').then(kit => kit.mountMastering({
+  byId, route, clock,
+  selection: () => state.selected,
+  titleOf: selection => selection.item.title || selection.options.caption || t('untitled'),
+  volume: () => audio.volume,
+  pause: () => { closeLive(); audio.pause(); renderPlayer(); }
+}), () => null);
+if (masterDesk) renderDetail();
+
+// ---- Waveform of the song ----
+// Prepares "Regenerate from a point" with these seconds: Regenerate is still to be pressed.
+function prepareCut(seconds) {
+  if (!canCut(seconds)) return;
+  const field = byId('cut');
+  field.value = seconds.toFixed(2);
+  byId('retake-fold').open = true;
+  field.focus();
+}
+waveDesk = await import('./wave.js').then(kit => kit.mountWave({
+  byId, clock, audio,
+  seconds: selection => Math.max(selection.frames / sampleRate, Number(selection.item.seconds) || 0),
+  position: playerPosition,
+  playing: () => !audio.paused || Boolean(state.live),
+  seek: seekMain,
+  play: () => void playSelected(),
+  sections: () => [],   // this edition does not read the score's sections yet
+  canCut, cut: prepareCut
+}), () => null);
+if (waveDesk) renderDetail();

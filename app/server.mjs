@@ -12,7 +12,9 @@ import { refuseRuntime } from './lora-runtime.mjs';
 import { join, resolve } from 'node:path';
 import { StudioLibrary, sessionIdPattern } from './library.mjs';
 import { workspaceRoute } from './workspace-routes.mjs';
-import { canTag, convertAudio, convertFormats, exportTagged, sendConverted } from './media.mjs';
+import { canTag, convertAudio, convertFormats, exportTagged, sendConverted, waveform } from './media.mjs';
+import { createWriteStream } from 'node:fs';
+import * as mastering from './mastering.mjs';
 import { fail, localize, note, requestLanguage } from './messages.mjs';
 
 const { values } = parseArgs({
@@ -36,10 +38,13 @@ const staticFiles = new Map([
   ['/studio.js', ['studio.js', 'text/javascript; charset=utf-8']],
   ['/workspace.js', ['workspace.js', 'text/javascript; charset=utf-8']],
   ['/i18n.js', ['i18n.js', 'text/javascript; charset=utf-8']],
+  ['/master.js', ['master.js', 'text/javascript; charset=utf-8']],
+  ['/wave.js', ['wave.js', 'text/javascript; charset=utf-8']],
   ['/mark.png', ['mark.png', 'image/png']]
 ]);
 
 let engine = { managed: !values['ace-url'], detail: note('engine.preparing') };
+const waves = new Map();   // the last waveforms drawn, by song and version
 let engineStart;
 
 // LoRAs are loaded by the engine while it runs (lora-runtime.mjs). If a model does not load that way, the
@@ -260,6 +265,69 @@ const server = createServer(async (req, res) => {
       return reply(res, 200, await convertAudio({
         req, dir: library.directory, format: url.searchParams.get('format') || '', quality: url.searchParams.get('quality') || '', signal
       }));
+    }
+    const wave = /^\/studio\/waveform\/([a-f0-9]{32})$/.exec(url.pathname);
+    if (wave && req.method === 'GET') {
+      // Waveform of a song (or of its master, with ?master): { seconds, peaks, levels }. ?v=<anything> tells versions
+      // of the same song apart; the last answers are kept in memory.
+      const key = wave[1] + (url.searchParams.has('master') ? '|master|' : '|song|') + (url.searchParams.get('v') || '');
+      if (!waves.has(key)) {
+        const abort = new AbortController();
+        res.once('close', () => abort.abort());
+        let input;
+        if (url.searchParams.has('master')) {
+          if (!await mastering.masterFacts(library.directory, wave[1])) throw fail('master.missing', 404);
+          input = join(library.directory, 'masters', wave[1] + '.flac');
+        } else {
+          if (!engine.url) return reply(res, 503, { error: localize(lang, engine.detail) || localize(lang, note('engine.offline')) });
+          input = engine.url + '/api/sessions/' + wave[1] + '/flac';
+        }
+        waves.set(key, await waveform(input, 1000, AbortSignal.any([abort.signal, AbortSignal.timeout(120_000)])));
+        if (waves.size > 60) waves.delete(waves.keys().next().value);
+      }
+      return reply(res, 200, waves.get(key));
+    }
+    const master = /^\/studio\/master(?:\/([a-f0-9]{32})(?:\/(audio|remove))?)?$/.exec(url.pathname);
+    if (master) {
+      // Mastering: GET lists the choices and the songs that have a master; /<song> describes it, makes it (POST) or
+      // removes it (POST …/remove); /<song>/audio plays it or, with ?download=<name>&format=<mp3|flac|wav>, downloads it.
+      const [, id, action] = master, dir = library.directory;
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(600_000)]);
+      if (req.method === 'GET' && !id) {
+        return reply(res, 200, {
+          available: canTag, defaults: mastering.defaults, loudness: mastering.loudnessChoices, ceilings: mastering.ceilingChoices,
+          presets: Object.entries(mastering.presets).map(([name, preset]) => ({ id: name, compression: preset.compression })),
+          ids: await mastering.masterIds(dir)
+        });
+      }
+      if (req.method === 'GET' && !action) return reply(res, 200, { master: await mastering.masterFacts(dir, id) });
+      if (req.method === 'GET' && action === 'audio') {
+        if (!url.searchParams.has('download')) return await mastering.sendMaster({ dir, id, req, res });
+        const format = url.searchParams.get('format') || 'flac', title = url.searchParams.get('download') || 'Master';
+        return await mastering.exportMaster({
+          dir, id, format, title, tags: ['mp3', 'flac'].includes(format) ? library.exportTags(id) : null,
+          disposition: exportDisposition(title, format), res, signal
+        });
+      }
+      if (req.method !== 'POST' || req.headers['x-studio'] !== 'master' || action === 'audio') throw fail('request.forbidden', 403);
+      if (action === 'remove') {
+        await mastering.removeMaster(dir, id);
+        return reply(res, 200, { master: null });
+      }
+      if (!canTag) throw fail('master.ffmpeg', 503);
+      if (!engine.url) throw fail('master.engine', 503);
+      const input = await readJson(req);
+      return reply(res, 200, { master: await mastering.makeMaster({
+        dir, id, input, signal,
+        async fetchSource(file, signal) {
+          const upstream = await fetch(engine.url + '/api/sessions/' + id + '/flac', { redirect: 'error', signal }).catch(() => null);
+          if (!upstream) throw fail('master.engine', 503);
+          if (!upstream.ok || !upstream.body) throw fail('master.no-audio', 409);
+          await pipeline(Readable.fromWeb(upstream.body), createWriteStream(file, { flags: 'wx' }), { signal });
+        }
+      }) });
     }
     if (url.pathname.startsWith('/studio/') && await workspaceRoute({
       req, res, path: url.pathname, library, canTag, readJson, readBytes, reply

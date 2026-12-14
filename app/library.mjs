@@ -56,7 +56,9 @@ export class StudioLibrary {
       'CREATE INDEX IF NOT EXISTS project_tracks_parent ON project_tracks(project_id);' +
       'CREATE TABLE IF NOT EXISTS presets (id TEXT PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL);' +
       'CREATE TABLE IF NOT EXISTS bookmarks (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, seconds REAL NOT NULL, label TEXT NOT NULL);' +
-      'CREATE INDEX IF NOT EXISTS bookmarks_session ON bookmarks(session_id, seconds);'
+      'CREATE INDEX IF NOT EXISTS bookmarks_session ON bookmarks(session_id, seconds);' +
+      // which song a version comes from: a retake, or a song generated together with others
+      'CREATE TABLE IF NOT EXISTS versions (session_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL);'
     );
   }
 
@@ -69,7 +71,9 @@ export class StudioLibrary {
     const rows = this.db.prepare('SELECT id,name,draft,preferred,artist,album,cover IS NOT NULL AS has_cover FROM projects ORDER BY name,id').all();
     const tracks = this.db.prepare('SELECT session_id,project_id FROM project_tracks ORDER BY rowid').all();
     const presets = this.db.prepare('SELECT id,name,settings FROM presets ORDER BY name,id').all();
+    const versions = this.db.prepare('SELECT session_id,parent_id FROM versions').all();
     return {
+      versions: Object.fromEntries(versions.map(row => [row.session_id, row.parent_id])),
       projects: rows.map(row => ({ ...row, draft: row.draft ? JSON.parse(row.draft) : null, has_cover: Boolean(row.has_cover) })),
       tracks: Object.fromEntries(tracks.map(row => [row.session_id, row.project_id])),
       presets: presets.map(row => ({ ...row, settings: JSON.parse(row.settings) }))
@@ -148,6 +152,16 @@ export class StudioLibrary {
       }
       this.db.prepare('UPDATE projects SET preferred=? WHERE id=?').run(id, projectId);
     });
+  }
+
+  // Marks the songs `ids` as versions of `parent`. A song that already has an origin keeps it.
+  linkVersions(ids, parent) {
+    requireSession(parent);
+    const add = this.db.prepare('INSERT OR IGNORE INTO versions(session_id,parent_id) VALUES (?,?)');
+    for (const id of ids) {
+      requireSession(id);
+      if (id !== parent) add.run(id, parent);
+    }
   }
 
   projectOf(session) {

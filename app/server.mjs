@@ -44,6 +44,9 @@ const staticFiles = new Map([
   ['/wave.js', ['wave.js', 'text/javascript; charset=utf-8']],
   ['/stems.js', ['stems.js', 'text/javascript; charset=utf-8']],
   ['/writer.js', ['writer.js', 'text/javascript; charset=utf-8']],
+  ['/score.js', ['score.js', 'text/javascript; charset=utf-8']],
+  ['/songpdf.js', ['songpdf.js', 'text/javascript; charset=utf-8']],
+  ['/sheet.js', ['sheet.js', 'text/javascript; charset=utf-8']],
   ['/mark.png', ['mark.png', 'image/png']]
 ]);
 
@@ -417,6 +420,8 @@ const server = createServer(async (req, res) => {
     const payload = req.method === 'POST' ? await readJson(req) : undefined;
     let title = '';
     let projectId = null;
+    // the song a new one comes from: a client may say it with version_of, a retake says it by itself
+    let versionOf = null;
     if (url.pathname === '/api/sessions' && payload) {
       if (Object.hasOwn(payload, 'title')) {
         if (typeof payload.title !== 'string' || payload.title.trim().length > 170) throw fail('title.long');
@@ -426,9 +431,15 @@ const server = createServer(async (req, res) => {
       projectId = payload.project_id ?? null;
       if (projectId !== null) library.requireProject(projectId);
       delete payload.project_id;
+      if (typeof payload.version_of === 'string' && sessionIdPattern.test(payload.version_of)) versionOf = payload.version_of;
+      delete payload.version_of;
     }
     if (payload && typeof payload.caption === 'string') payload.caption = withTrigger(payload.caption);
-    if (payload && url.pathname.endsWith('/retake')) projectId = library.projectOf(url.pathname.split('/')[3]);
+    if (payload && url.pathname.endsWith('/retake')) {
+      versionOf = url.pathname.split('/')[3];
+      projectId = library.projectOf(versionOf);
+    }
+    const created = Boolean(payload) && (url.pathname === '/api/sessions' || Boolean(versionOf));
     const format = req.method === 'GET' ? /\/(flac|mp3|wav)$/i.exec(url.pathname)?.[1].toLowerCase() : undefined;
     const exportTitle = format ? url.searchParams.get('download') : null;
     if (exportTitle !== null) url.searchParams.delete('download');
@@ -449,9 +460,16 @@ const server = createServer(async (req, res) => {
       redirect: 'error',
       signal
     });
-    if ((title || projectId) && upstream.ok) {
+    if ((title || projectId || created) && upstream.ok) {
       const result = await upstream.json();
       const ids = generatedIds(result);
+      try {
+        // versions stay together in the library: a retake with its song, a batch with its first song
+        if (versionOf) library.linkVersions(ids, versionOf);
+        else if (ids.length > 1) library.linkVersions(ids.slice(1), ids[0]);
+      } catch (failure) {
+        console.error('Song versions:', failure.message);
+      }
       if (projectId) {
         try {
           if (!ids.length) throw new Error('incomplete');

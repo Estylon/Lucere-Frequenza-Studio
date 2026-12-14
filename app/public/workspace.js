@@ -450,6 +450,13 @@ export function mountWorkspace(hooks) {
     activeId: () => scope.value || null,
     matches: (item, projectId) => !projectId || data.tracks[item.id] === projectId,
     preferred: () => activeProject()?.preferred || null,
+    // which song each version comes from ({ version: origin }); empty with a server that does not know yet
+    versions: () => data.versions || {},
+    // the cover of the project a song belongs to, if it has one
+    cover: id => {
+      const project = data.projects.find(candidate => candidate.id === data.tracks[id]);
+      return project?.has_cover ? '/studio/projects/' + project.id + '/cover' : null;
+    },
     paintSelection,
     position: seconds => { byId('bookmark-add').textContent = t('ws.mark.add', clock(seconds)); },
     // After a change of language: everything this module writes on the page, written again.

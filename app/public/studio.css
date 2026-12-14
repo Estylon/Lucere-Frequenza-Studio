@@ -385,3 +385,19 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
 /* Simple: the idea, the song type, the length and the variations stay; title, description and lyrics are written by the model */
 #create.simple .preset-panel, #song-form.simple > div.field, #song-form.simple > label.field:not(#custom-duration-field),
 #song-form.simple > #advanced, #song-form.simple > #generate { display:none; }
+
+/* Song cards: cover, marks for what the song already has, versions gathered under the song */
+.tracks .track-art { width:48px; height:48px; border-radius:10px; font-size:19px; font-weight:750; background-size:cover; background-position:center; text-shadow:0 1px 0 rgb(255 255 255 / .25); }
+.tracks .track-art[data-cover=true] { color:transparent; text-shadow:none; }
+.track-badges { display:flex; flex-wrap:wrap; gap:4px; }
+.track-badges:empty { display:none; }
+.track-badges em { font-style:normal; font-size:10px; line-height:1.5; padding:0 6px; border:1px solid var(--line); border-radius:999px; color:var(--muted); white-space:nowrap; }
+.track-badges em[data-kind=version] { border-color:#6c4a71; color:var(--accent-light); }
+.versions-toggle { min-height:28px; padding:3px 8px; border:1px solid var(--line); border-radius:999px; background:transparent; color:var(--muted); font-size:11px; white-space:nowrap; }
+.versions-toggle[aria-expanded=true] { color:var(--accent-light); border-color:#6c4a71; }
+.track > .versions { grid-column:1 / -1; list-style:none; margin:0 6px 6px 30px; padding:0 0 0 8px; border-left:2px solid var(--line); display:grid; gap:4px; }
+.track > .versions[hidden] { display:none; }
+.versions .track { background:#1e1925; }
+.versions .track[data-selected=true] { background:#33263e; border-color:#6c4a71; }
+.versions .track-art { width:34px; height:34px; font-size:14px; border-radius:8px; }
+#song-pdf-names { width:auto; max-width:230px; min-height:34px; padding:4px 8px; font-size:12px; }

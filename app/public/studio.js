@@ -237,13 +237,52 @@ async function loadLibrary({ userAction = false } = {}) {
   }
 }
 
-function artwork(id) {
+// The cover of a song: its project's cover if there is one, otherwise two colours taken from its id
+// (always the same for the same song) with the first letter of the title.
+function artwork(id, title = '') {
   const element = document.createElement('span');
   element.className = 'track-art';
-  element.dataset.tone = String((parseInt(id.slice(-2), 16) || 0) % 4);
-  element.textContent = '♪';
   element.setAttribute('aria-hidden', 'true');
+  const cover = workspace.cover?.(id);
+  if (cover) {
+    element.dataset.cover = 'true';
+    element.style.backgroundImage = 'url("' + cover + '")';
+    return element;
+  }
+  const seed = parseInt(id.slice(0, 6), 16) || 0, hue = seed % 360, turn = 40 + (seed >> 9) % 80;
+  element.style.background = 'linear-gradient(' + (120 + (seed >> 4) % 60) + 'deg, hsl(' + hue + ' 78% 76%), hsl(' + ((hue + turn) % 360) + ' 52% 52%))';
+  element.textContent = [...String(title).trim()][0]?.toUpperCase() || '♪';
   return element;
+}
+
+// What a song already has besides its audio: a master, separate tracks. Read again now and then.
+const extras = { masters: new Set(), stems: new Set() };
+async function refreshExtras() {
+  const read = path => request(path).then(result => new Set(result.ids || []), () => null);
+  const [masters, stems] = await Promise.all([read('/studio/master'), read('/studio/stems')]);
+  if (masters) extras.masters = masters;
+  if (stems) extras.stems = stems;
+  renderLibrary();
+}
+
+// The versions of a song (retakes, songs generated together) share one card: the first in the list, or the
+// one chosen in the project, stands for the card and the others open under it.
+const openFamilies = new Set();
+let revealed = '';   // the last chosen version for which a card was opened by itself
+function songFamilies(items, pick) {
+  const parents = workspace.versions?.() || {};
+  const rootOf = id => { for (let hops = 0; parents[id] && hops < 60; hops++) id = parents[id]; return id; };
+  const families = new Map();
+  for (const item of items) {
+    const root = rootOf(item.id);
+    if (!families.has(root)) families.set(root, { root, items: [] });
+    families.get(root).items.push(item);
+  }
+  for (const family of families.values()) {
+    const chosen = family.items.findIndex(item => item.id === pick);
+    if (chosen > 0) family.items.unshift(...family.items.splice(chosen, 1));
+  }
+  return [...families.values()];
 }
 
 function renderLibrary() {
@@ -263,13 +302,20 @@ function renderLibrary() {
     byId('example').hidden = state.health.connected && (searching || state.filter === 'liked');
   }
   const pick = workspace.preferred();
-  const signature = JSON.stringify([items, state.selected?.id, state.filter, pick]);
+  const families = songFamilies(items, pick);
+  // a chosen version that is not the first of its card opens the card, so it can be seen (once: it can be closed again)
+  const home = families.find(family => family.items.slice(1).some(item => item.id === state.selected?.id));
+  const reveal = home ? state.selected.id + '>' + home.root : '';
+  if (reveal && reveal !== revealed) openFamilies.add(home.root);
+  revealed = reveal;
+  const signature = JSON.stringify([items, state.selected?.id, state.filter, pick, workspace.versions?.(), [...openFamilies],
+    [...extras.masters], [...extras.stems], items.map(item => workspace.cover?.(item.id))]);
   if (state.signature === signature) return;
   state.signature = signature;
   const list = byId('tracks');
   const focus = list.contains(document.activeElement) ? document.activeElement.dataset.focus : '';
   const fragment = document.createDocumentFragment();
-  for (const item of items) {
+  for (const family of families) for (const [position, item] of family.items.entries()) {
     const line = document.createElement('li');
     line.className = 'track';
     line.dataset.selected = String(item.id === state.selected?.id);
@@ -292,7 +338,14 @@ function renderLibrary() {
       picked.textContent = t('chosen');
       copy.append(picked);
     }
-    select.append(artwork(item.id), copy);
+    const badges = document.createElement('div');
+    badges.className = 'track-badges';
+    const badge = (text, kind) => { const mark = document.createElement('em'); mark.textContent = text; if (kind) mark.dataset.kind = kind; badges.append(mark); };
+    if (position > 0) badge(t('card.version'), 'version');
+    if (extras.masters.has(item.id)) badge(t('card.master'));
+    if (extras.stems.has(item.id)) badge(t('card.stems'));
+    copy.append(badges);
+    select.append(artwork(item.id, title.textContent), copy);
     const extra = document.createElement('span');
     extra.className = 'track-extra';
     const label = document.createElement('span');
@@ -323,6 +376,27 @@ function renderLibrary() {
     }
     extra.append(like);
     line.append(select, extra);
+    if (position > 0) { fragment.lastElementChild.querySelector(':scope > .versions').append(line); continue; }
+    if (family.items.length > 1) {
+      // the other versions, closed until asked for
+      const open = openFamilies.has(family.root), others = family.items.length - 1;
+      const toggle = document.createElement('button');
+      toggle.className = 'versions-toggle';
+      toggle.type = 'button';
+      toggle.dataset.focus = item.id + ':versions';
+      toggle.textContent = t(others === 1 ? 'card.more.one' : 'card.more.many', others) + (open ? ' ▴' : ' ▾');
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.addEventListener('click', () => {
+        if (!openFamilies.delete(family.root)) openFamilies.add(family.root);
+        renderLibrary();
+      });
+      extra.prepend(toggle);
+      const versions = document.createElement('ul');
+      versions.className = 'versions';
+      versions.hidden = !open;
+      versions.setAttribute('aria-label', t('card.versions', title.textContent));
+      line.append(versions);
+    }
     fragment.append(line);
   }
   list.replaceChildren(fragment);
@@ -523,7 +597,7 @@ async function generate(event) {
     const message = count === 1 ? t('form.sent.one') : t('form.sent.many', count);
     const warning = [result.title_warning, result.project_warning].filter(Boolean).join(' ');
     notify('form-message', warning || message, Boolean(warning));
-    if (body.project_id) await workspace.refresh({ notify: false }).catch(() => {});
+    if (body.project_id || count > 1) await workspace.refresh({ notify: false }).catch(() => {});   // a project, or songs made together
     state.filter = 'all';
     byId('search').value = '';
     setFilterButtons();
@@ -921,6 +995,7 @@ updateForm();
 renderPlayer();
 let healthTick = 0;
 async function tick() {
+  if (healthTick % 15 === 0) void refreshExtras();
   if (healthTick++ % 3 === 0) {
     await refreshHealth();
     await loadLibrary();
@@ -935,7 +1010,8 @@ function orderedSongs() {
   const songs = state.songs.filter(item => state.filter === 'all' || item.rating === 1);
   if (byId('sort').value === 'title') songs.sort((a,b) => (a.title || '').localeCompare(b.title || '', currentLanguage(), { numeric: true }));
   if (byId('sort').value === 'length') songs.sort((a,b) => (b.seconds || 0)-(a.seconds || 0));
-  return songs;
+  // in the order they are shown: the versions of a song one after the other, under its card
+  return songFamilies(songs, workspace.preferred()).flatMap(family => family.items);
 }
 byId('sort').onchange = () => { renderLibrary(); renderPlayer(); };
 function switchDesk(view) {
@@ -1406,3 +1482,47 @@ writerDesk = await import('./writer.js').then(kit => kit.mountWriter({
   ready: () => state.health.readiness === 'ready' && !state.submitting,
   submit: () => generate(new Event('submit'))
 }), () => null);
+
+// ---- Song sheet (PDF) ----
+// Title, facts, description, lyrics and score in one file, written here in the page (songpdf.js). Optionally the
+// name of every note under it (Do Re Mi or C D E). If the module cannot be loaded, the button does not appear.
+await import('./songpdf.js').then(kit => {
+  const button = byId('song-pdf'), names = byId('song-pdf-names');
+  if (!button) return;
+  button.hidden = false;
+  if (names && kit.solfege) {
+    // note names on the score: the choice is kept for the next times
+    names.hidden = false;
+    try { names.value = localStorage.getItem('frequenza-pdf-names-v1') || ''; } catch { /* no browser storage */ }
+    names.onchange = () => { try { localStorage.setItem('frequenza-pdf-names-v1', names.value); } catch { /* as above */ } };
+  }
+  button.onclick = () => {
+    const selection = state.selected;
+    if (!selection) return;
+    try {
+      const { item, options, meta, frames } = selection;
+      const title = item.title || options.caption || t('untitled');
+      const duration = Math.max(frames / sampleRate, Number(item.seconds) || 0);
+      const naming = names && !names.hidden ? names.value : '', key = meta.keyscale || options.keyscale;
+      const bytes = kit.songPdf({
+        title, noteNames: naming,
+        facts: [[t('meta.length'), duration ? clock(duration) : ''], ['BPM', meta.bpm || options.bpm],
+          [t('meta.key'), naming === 'solfege' && key ? kit.solfege(key, { major: t('pdf.major'), minor: t('pdf.minor') }) : key],
+          ['Seed', options.seed ?? item.seed]],
+        caption: options.caption || item.caption || '', lyrics: options.lyrics || '',
+        score: byId('track-score').value.trim() || selection.score || ''
+      }, {
+        untitled: t('untitled'), description: t('pdf.description'), lyrics: t('pdf.lyrics'), score: t('pdf.score'),
+        page: t('pdf.page'), made: t('pdf.made'), upper: t('pdf.upper'), lower: t('pdf.lower'), voiceOnly: t('pdf.voice'),
+        insOnly: t('pdf.instrument'), tempo: t('pdf.tempo'), instrumental: t('pdf.instrumental'), noScore: t('pdf.no-score')
+      });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      link.download = (title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Frequenza') + '.pdf';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    } catch (error) {
+      notify('track-error', t('pdf.failed', error.message), true);
+    }
+  };
+}, () => {});

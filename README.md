@@ -113,6 +113,15 @@ Press the button with the gear to choose the model and where it runs. **On the p
 
 The model is told how ACE Music wants its two texts: the description in English, in a few sentences, without the name of any artist, band or song; the lyrics with the section tags, lines of similar length, and original words only. What it writes is a draft: read it before you generate. How good it is depends on the model you chose. The settings are kept in `app/data/writer.json`.
 
+## Song cards and the song sheet (PDF)
+
+- In the library every song is a **card** with a cover: its project's cover, if the project has one, otherwise two colours taken from the song (always the same) with the first letter of the title. Under the title, marks say what the song already has: **Master**, **Stems**.
+- The **versions** of a song share one card: a retake from a point and the songs generated together (2, 3 or 4 at a time). The most recent is on top, or the one chosen as the project's reference; **N more versions** opens and closes the others. The player's previous/next buttons follow the order shown.
+- The studio records which song a version comes from when it makes it (table `versions` in `app/data/studio.sqlite`), because the engine does not keep the origin of a retake: songs made before this feature stay separate cards. `POST /api/sessions` also accepts `version_of` (the id of the song the new one belongs with).
+- **Song sheet (PDF)**, among the download buttons in a song's details, makes one file with the title, length, BPM, key and seed, the description, the lyrics (section names in bold, in two columns when long) and the **score on staves**: one staff for the voice and one for the instrument, with clef, key signature, metre, chords and section names. If the score box holds an edited text, the PDF uses that.
+- Next to the button you choose whether to write **note names** on the score: "Do Re Mi" puts its name under every note (Sib, Fa#…) and writes the chords (Sib/Re, Dom7) and the key in Do Re Mi too; "C D E" writes the names with letters. A tied note is named once. The choice is remembered.
+- The PDF is made in the page, with no external program (`app/public/songpdf.js`, `sheet.js`, `score.js`). Limits: the score is a plain, readable notation, not a publisher's engraving (no tuplets; a change of key shows the new signature only); characters outside the Latin alphabet (Japanese, Cyrillic…) come out as "?", because the PDF's standard fonts are used.
+
 ## LoRA
 
 The **LoRA** button opens a window with two cards, one for each kind of LoRA that [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) makes. The two can be used together, and both are applied while the engine runs.

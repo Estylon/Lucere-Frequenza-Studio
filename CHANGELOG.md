@@ -22,8 +22,20 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
   straight to the engine. The studio talks only to a loopback address, needs no key and downloads nothing; by
   default the model is kept on the processor. Hidden when Ollama is not used. Routes under `/studio/writer`.
 
-  These four were brought over from the author's working copy and have **not been run in this edition yet**: they
-  are on the `new-features` branch until they have been.
+- **Song cards.** Every song in the library is a card with a cover (its project's cover, or two colours taken from
+  the song with the first letter of its title) and marks for what it already has (Master, Stems). The versions of
+  a song (a retake, the songs of one batch) share a card and open under it; previous/next follow the order shown.
+  The studio records the origin of a version when it makes it (table `versions`; `POST /api/sessions` accepts
+  `version_of`), so songs made before stay separate cards.
+- **Song sheet (PDF).** A button in a song's details makes one PDF with title, length, BPM, key, seed, description,
+  lyrics and the score on staves (voice and instrument, clef, key signature, metre, chords, sections). Optionally
+  the name of every note is written under it, as Do Re Mi (chords and key too) or as C D E. Made in the page with
+  no library: `songpdf.js` writes the PDF, `sheet.js` draws the staves, `score.js` reads Flash's ABC score.
+  Characters outside the Latin alphabet come out as "?".
+
+  These six were brought over from the author's working copy and have **not been run in this edition yet**: they
+  are on the `new-features` branch until they have been. Of the song sheet, only the PDF itself was generated and
+  looked at, outside the page.
 - **A sound LoRA in a part of the steps only** (experimental). In the Sound card of the LoRA window, **Steps it acts
   in** makes a run-time DiT LoRA work in some of the 15 solver steps: All, Start only (1–8), End only (9–15), or
   your own first and last step. Outside the chosen steps the original DiT plays: the plugin keeps the original

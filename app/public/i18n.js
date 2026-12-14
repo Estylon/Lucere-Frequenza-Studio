@@ -205,7 +205,17 @@ const en = {
   'writer.state.one': 'Ollama {0} answers at {1} with 1 model.',
   'writer.state.many': 'Ollama {0} answers at {1} with {2} models.',
   'writer.state.offline': 'Ollama does not answer at {0}. Start it (or correct the address below) and press Save.',
-  'writer.saved': 'Saved.', 'writer.saved.pick': 'Saved. Choose a model to use the writing help.'
+  'writer.saved': 'Saved.', 'writer.saved.pick': 'Saved. Choose a model to use the writing help.',
+  'card.version': 'Version', 'card.master': 'Master', 'card.stems': 'Stems',
+  'card.more.one': '1 more version', 'card.more.many': '{0} more versions', 'card.versions': 'Other versions of {0}',
+  'pdf.button': 'Song sheet (PDF)', 'pdf.button.title': 'Title, description, lyrics and score in one PDF',
+  'pdf.names.aria': 'Note names on the score of the PDF', 'pdf.names.title': 'In the PDF, writes its name under every note of the score',
+  'pdf.names.none': 'Score without note names', 'pdf.names.solfege': 'With names: Do Re Mi', 'pdf.names.letters': 'With names: C D E',
+  'pdf.failed': 'The PDF could not be made: {0}',
+  'pdf.description': 'Description', 'pdf.lyrics': 'Lyrics', 'pdf.score': 'Score', 'pdf.page': 'page',
+  'pdf.made': 'Made with Lucere Frequenza Studio', 'pdf.upper': 'Upper staff: voice', 'pdf.lower': 'Lower staff: instrument',
+  'pdf.voice': 'Voice', 'pdf.instrument': 'Instrument', 'pdf.tempo': 'Tempo', 'pdf.instrumental': 'Instrumental, no lyrics.',
+  'pdf.no-score': 'This song has no score.', 'pdf.major': 'major', 'pdf.minor': 'minor',
 };
 
 const it = {
@@ -531,7 +541,17 @@ const it = {
   'writer.model': 'Modello', 'writer.device': 'Dove far girare il modello',
   'writer.device.cpu': 'Sul processore: più lento, ma la scheda video resta tutta al motore musicale (consigliato)',
   'writer.device.auto': 'Decide Ollama: più veloce se usa la scheda video, ma con il motore musicale carico la memoria può non bastare',
-  'writer.url': 'Indirizzo di Ollama', 'writer.save': 'Salva'
+  'writer.url': 'Indirizzo di Ollama', 'writer.save': 'Salva',
+  'card.version': 'Versione', 'card.master': 'Master', 'card.stems': 'Tracce separate',
+  'card.more.one': '1 altra versione', 'card.more.many': '{0} altre versioni', 'card.versions': 'Altre versioni di {0}',
+  'pdf.button': 'Scheda PDF', 'pdf.button.title': 'Titolo, descrizione, testo e spartito in un solo PDF',
+  'pdf.names.aria': 'Nomi delle note sullo spartito del PDF', 'pdf.names.title': 'Nella scheda PDF scrive il nome sotto ogni nota dello spartito',
+  'pdf.names.none': 'Spartito senza nomi delle note', 'pdf.names.solfege': 'Con i nomi: Do Re Mi', 'pdf.names.letters': 'Con i nomi: C D E',
+  'pdf.failed': 'Non sono riuscito a creare il PDF: {0}',
+  'pdf.description': 'Descrizione', 'pdf.lyrics': 'Testo', 'pdf.score': 'Spartito', 'pdf.page': 'pagina',
+  'pdf.made': 'Creato con Lucere Frequenza Studio', 'pdf.upper': 'Rigo in alto: voce', 'pdf.lower': 'Rigo in basso: strumento',
+  'pdf.voice': 'Voce', 'pdf.instrument': 'Strumento', 'pdf.tempo': 'Tempo', 'pdf.instrumental': 'Brano strumentale, senza testo.',
+  'pdf.no-score': 'Questo brano non ha uno spartito.', 'pdf.major': 'maggiore', 'pdf.minor': 'minore',
 };
 
 export const tables = { en, it };

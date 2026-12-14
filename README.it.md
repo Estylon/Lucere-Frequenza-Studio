@@ -113,6 +113,15 @@ Premi il pulsante con l'ingranaggio per scegliere il modello e dove farlo girare
 
 Al modello viene spiegato come ACE Music vuole i suoi due testi: la descrizione in inglese, in poche frasi, senza il nome di artisti, gruppi o canzoni; il testo con i tag delle sezioni, versi di lunghezza simile e solo parole originali. Quello che scrive è una bozza: leggila prima di generare. La qualità dipende dal modello che hai scelto. Le impostazioni stanno in `app/data/writer.json`.
 
+## Schede dei brani e scheda PDF
+
+- Nella libreria ogni brano è una **scheda** con la sua copertina: quella del progetto, se il progetto ne ha una, altrimenti due colori presi dal brano (sempre gli stessi) con l'iniziale del titolo. Sotto il titolo compaiono i segni di quello che il brano ha già: **Master**, **Tracce separate**.
+- Le **versioni** di un brano stanno nella stessa scheda: una rigenerazione da un punto e i brani generati insieme (2, 3 o 4 per volta). In cima c'è la più recente, o quella scelta come riferimento del progetto; **N altre versioni** apre e chiude le altre. I pulsanti precedente/successivo del lettore seguono l'ordine che si vede.
+- Lo studio segna da quale brano nasce una versione nel momento in cui la crea (tabella `versions` di `app/data/studio.sqlite`), perché il motore non conserva l'origine di una rigenerazione: i brani fatti prima di questa funzione restano schede separate. `POST /api/sessions` accetta anche `version_of` (l'id del brano a cui il nuovo va unito).
+- **Scheda PDF**, tra i pulsanti di scaricamento nei dettagli del brano, crea un solo file con titolo, durata, BPM, tonalità e seed, la descrizione, il testo (nomi delle sezioni in grassetto, su due colonne se è lungo) e lo **spartito su pentagramma**: un rigo per la voce e uno per lo strumento, con chiave, armatura, metro, accordi e nomi delle sezioni. Se nella casella della partitura c'è un testo modificato, il PDF usa quello.
+- Accanto al pulsante si sceglie se scrivere i **nomi delle note** sullo spartito: «Do Re Mi» mette il nome sotto ogni nota (Sib, Fa#…) e scrive in Do Re Mi anche gli accordi (Sib/Re, Dom7) e la tonalità; «C D E» mette i nomi con le lettere. Una nota legata prende il nome una volta sola. La scelta viene ricordata.
+- Il PDF nasce nella pagina, senza programmi esterni (`app/public/songpdf.js`, `sheet.js`, `score.js`). Limiti: lo spartito è una scrittura semplice e leggibile, non un'incisione da editore (niente gruppi irregolari; un cambio di tonalità mostra solo la nuova armatura); i caratteri fuori dall'alfabeto latino (giapponese, cirillico…) diventano «?», perché si usano i caratteri standard del PDF.
+
 ## LoRA
 
 Il pulsante **LoRA** apre una finestra con due schede, una per ciascun tipo di LoRA che [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) produce. Si possono usare insieme, ed entrambi vengono applicati mentre il motore è acceso.

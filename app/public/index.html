@@ -187,6 +187,12 @@
               <a class="secondary" data-download-format="mp3" download data-i18n="download.mp3">Download MP3</a>
               <a class="secondary" data-download-format="flac" download data-i18n="download.flac">Download FLAC</a>
               <a class="secondary" data-download-format="wav" download data-i18n="download.wav">Download WAV</a>
+              <button class="secondary" type="button" id="song-pdf" title="Title, description, lyrics and score in one PDF" data-i18n="pdf.button" data-i18n-attr="title:pdf.button.title" hidden>Song sheet (PDF)</button>
+              <select id="song-pdf-names" aria-label="Note names on the score of the PDF" title="In the PDF, writes its name under every note of the score" data-i18n-attr="aria-label:pdf.names.aria;title:pdf.names.title" hidden>
+                <option value="" data-i18n="pdf.names.none">Score without note names</option>
+                <option value="solfege" data-i18n="pdf.names.solfege">With names: Do Re Mi</option>
+                <option value="letters" data-i18n="pdf.names.letters">With names: C D E</option>
+              </select>
             </div>
           </div>
           <details class="detail-fold" id="master-fold" hidden>

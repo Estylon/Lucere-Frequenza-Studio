@@ -60,6 +60,17 @@
     <div class="workspace">
       <section id="create" class="card composer" aria-labelledby="composer-title">
         <div class="section-head"><h2 id="composer-title" data-i18n="composer.title">Composition</h2><button class="quiet" type="button" id="clear-form" data-i18n="composer.clear">Clear</button></div>
+        <div class="segmented compose-mode" id="compose-mode" aria-label="Composition mode" hidden data-i18n-attr="aria-label:compose.aria">
+          <button type="button" data-compose="simple" aria-pressed="false" data-i18n="compose.simple">Simple</button>
+          <button type="button" data-compose="full" aria-pressed="true" data-i18n="compose.full">Full</button>
+        </div>
+        <div class="idea-box" id="idea-box" hidden>
+          <div class="field-head"><label for="idea" id="idea-label">Your idea (for the writing help)</label><button type="button" class="quiet" id="writer-open">Writing help…</button></div>
+          <textarea id="idea" rows="3" maxlength="2000" placeholder="E.g. a rock ballad about coming home after many years, a warm male voice, a chorus to sing together" data-i18n-attr="placeholder:idea.placeholder"></textarea>
+          <label class="field idea-language" data-i18n="idea.language">Language of the lyrics<select id="idea-language"><option value="" data-i18n="idea.language.same">Same as the idea</option></select></label>
+          <p class="form-message" id="writer-note" role="status" hidden></p>
+          <div class="actions" id="writer-actions" hidden><button type="button" class="secondary" id="writer-stop" hidden data-i18n="writer.stop">Stop</button><button type="button" class="quiet" id="writer-undo" hidden data-i18n="writer.undo">Undo what it wrote</button></div>
+        </div>
         <details class="advanced preset-panel">
           <summary data-i18n="preset.summary">My presets</summary>
           <div class="workspace-inline">
@@ -88,6 +99,7 @@
               <button type="button" data-preset="indie">Indie pop</button>
               <button type="button" data-preset="cinema" data-i18n="hint.cinema">Cinematic</button>
               <button type="button" data-preset="lofi">Lo-fi</button>
+              <button type="button" id="write-caption" hidden data-i18n="writer.from-idea">✎ Write from the idea</button>
             </div>
           </div>
           <div class="field" id="lyrics-field">
@@ -98,6 +110,8 @@
               <button type="button" data-part="Chorus" data-i18n="part.chorus">+ Chorus</button>
               <button type="button" data-part="Bridge" data-i18n="part.bridge">+ Bridge</button>
               <button type="button" data-part="Outro" data-i18n="part.outro">+ Outro</button>
+              <button type="button" class="writer-tag" id="write-lyrics" hidden data-i18n="writer.from-idea">✎ Write from the idea</button>
+              <button type="button" class="writer-tag" id="fix-lyrics" hidden data-i18n="writer.fix">Tidy up the lyrics</button>
             </div>
             <textarea id="lyrics" name="lyrics" rows="5" maxlength="16000" placeholder="[Verse]&#10;Write the lyrics here…&#10;&#10;[Chorus]" data-i18n-attr="placeholder:lyrics.placeholder"></textarea><span id="meter-text"></span>
           </div>
@@ -121,6 +135,7 @@
             <label class="check" data-i18n="advanced.streaming"><input id="streaming" name="streaming" type="checkbox" checked> Preview while generating</label>
           </details>
           <button type="submit" class="primary" id="generate" disabled data-i18n="generate"><span aria-hidden="true">✦</span> Generate music</button>
+          <button type="button" class="primary" id="simple-go" hidden data-i18n="simple.go"><span aria-hidden="true">✦</span> Create song</button>
           <p class="form-message" id="form-message" role="status" hidden></p>
         </form>
       </section>
@@ -232,6 +247,20 @@
     </div>
   </main>
 
+  <dialog id="writer-dialog" class="studio-dialog writer-dialog" aria-labelledby="writer-title">
+    <div class="section-head"><h2 id="writer-title" data-i18n="writer.title">Writing help</h2><button class="quiet" id="writer-close" type="button" data-i18n="close">Close</button></div>
+    <p class="master-intro" data-i18n="writer.intro">A language model of your own Ollama writes the music description and the lyrics from an idea. Everything stays on this computer: the studio only talks to a local Ollama, needs no key and downloads nothing.</p>
+    <p class="form-message" id="writer-state"></p>
+    <label class="field" data-i18n="writer.model">Model<select id="writer-model"></select></label>
+    <fieldset class="writer-device">
+      <legend data-i18n="writer.device">Where to run the model</legend>
+      <label class="check" data-i18n="writer.device.cpu"><input type="radio" name="writer-device" value="cpu" checked> On the processor: slower, but the graphics card stays all with the music engine (recommended)</label>
+      <label class="check" data-i18n="writer.device.auto"><input type="radio" name="writer-device" value="auto"> Ollama decides: faster when it uses the graphics card, but with the music engine loaded the memory may not be enough</label>
+    </fieldset>
+    <label class="field" data-i18n="writer.url">Ollama address<input id="writer-url" type="url" maxlength="100" placeholder="http://127.0.0.1:11434"></label>
+    <button class="primary" id="writer-save" type="button" data-i18n="writer.save">Save</button>
+    <p id="writer-feedback" class="form-message" role="status" hidden></p>
+  </dialog>
   <dialog id="stems-dialog" class="studio-dialog stems-dialog" aria-labelledby="stems-title">
     <div class="section-head"><div><h2 id="stems-title" data-i18n="stems.title">Separate tracks</h2><p id="stems-song"></p></div><button class="quiet" id="stems-close" type="button" data-i18n="close">Close</button></div>
     <p class="master-intro" data-i18n="stems.intro">Splits the song into four tracks: vocals, drums, bass and all the other instruments together. Demucs does it on your computer's processor: the graphics card stays with the engine. The original song does not change.</p>

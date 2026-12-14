@@ -6,6 +6,7 @@ const form = byId('song-form');
 const audio = byId('audio');
 const sampleRate = 48000;
 let masterDesk = null, waveDesk = null, stemsDesk = null;   // mastering, waveform and stems of the song, mounted at the end of this file
+let writerDesk = null;   // writing help and simple mode, mounted at the end of this file
 const running = new Set(['created', 'queued', 'running', 'pausing']);
 const downloadable = new Set(['complete', 'paused', 'stopped']);
 const statusKeys = { created: 'queued', queued: 'queued', running: 'running', pausing: 'pausing', paused: 'paused', stopped: 'stopped', complete: 'complete', failed: 'failed' };
@@ -1352,6 +1353,7 @@ onLanguage(() => {
   masterDesk?.relabel();
   waveDesk?.relabel();
   stemsDesk?.relabel();
+  writerDesk?.relabel();
 });
 translatePage();
 
@@ -1396,3 +1398,11 @@ stemsDesk = await import('./stems.js').then(kit => kit.mountStems({
   pause: () => { closeLive(); audio.pause(); renderPlayer(); }
 }), () => null);
 if (stemsDesk) renderDetail();
+
+// ---- Writing help and simple mode ----
+writerDesk = await import('./writer.js').then(kit => kit.mountWriter({
+  byId, form,
+  setMode: mode => { setMode(mode); updateForm(); },
+  ready: () => state.health.readiness === 'ready' && !state.submitting,
+  submit: () => generate(new Event('submit'))
+}), () => null);

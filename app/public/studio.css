@@ -367,3 +367,21 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
   .stem-row .downloads { grid-column:1 / -1; }
   .stem-quiet { grid-column:1 / -1; grid-row:auto; margin-top:0; }
 }
+/* Writing help and simple mode */
+.compose-mode { margin:0 0 12px; }
+.compose-mode button { flex:1; }
+.idea-box { margin:0 0 14px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#241b2b; }
+.idea-box .field-head { margin-bottom:7px; font-size:13px; font-weight:600; }
+.idea-box textarea { width:100%; }
+.idea-box .idea-language { margin:10px 0 0; }
+.idea-box .form-message.error, .writer-dialog .form-message.error { color:#ff9c8f; }
+.idea-box .actions { margin-top:8px; }
+.idea-box .secondary { padding:6px 12px; border-radius:8px; font-size:12px; }
+.tags .writer-tag, .suggestions #write-caption { color:#f3c9a5; border-color:#7a5a45; }
+.writer-device { margin:0 0 14px; padding:10px 12px 0; border:1px solid var(--line); border-radius:10px; }
+.writer-device legend { padding:0 6px; font-size:13px; font-weight:600; }
+.writer-device .check { align-items:flex-start; line-height:1.45; }
+.writer-dialog select { width:100%; min-width:0; }
+/* Simple: the idea, the song type, the length and the variations stay; title, description and lyrics are written by the model */
+#create.simple .preset-panel, #song-form.simple > div.field, #song-form.simple > label.field:not(#custom-duration-field),
+#song-form.simple > #advanced, #song-form.simple > #generate { display:none; }

@@ -16,6 +16,7 @@ import { canTag, convertAudio, convertFormats, exportTagged, sendConverted, wave
 import { createWriteStream } from 'node:fs';
 import * as mastering from './mastering.mjs';
 import * as stems from './stems.mjs';
+import * as writer from './writer.mjs';
 import { fail, localize, note, requestLanguage } from './messages.mjs';
 
 const { values } = parseArgs({
@@ -42,6 +43,7 @@ const staticFiles = new Map([
   ['/master.js', ['master.js', 'text/javascript; charset=utf-8']],
   ['/wave.js', ['wave.js', 'text/javascript; charset=utf-8']],
   ['/stems.js', ['stems.js', 'text/javascript; charset=utf-8']],
+  ['/writer.js', ['writer.js', 'text/javascript; charset=utf-8']],
   ['/mark.png', ['mark.png', 'image/png']]
 ]);
 
@@ -388,6 +390,24 @@ const server = createServer(async (req, res) => {
         }
       });
       return reply(res, 200, { ...await state(), stems: await stems.stemFacts(dir, song) });
+    }
+    const words = /^\/studio\/writer(?:\/(settings|caption|lyrics|fix|song))?$/.exec(url.pathname);
+    if (words) {
+      // Writing help with the Ollama on this computer: GET says whether Ollama answers and which models it has;
+      // POST …/settings saves the address, the model and where to run it; POST …/caption, /lyrics, /fix and /song
+      // have the model write the description, the lyrics, a tidy-up of the lyrics or a whole song from an idea
+      // (the answer comes as lines of JSON while the model writes).
+      const dir = library.directory, task = words[1];
+      if (req.method === 'GET' && !task) return reply(res, 200, await writer.status(dir));
+      if (req.method !== 'POST' || !task || req.headers['x-studio'] !== 'writer') throw fail('request.forbidden', 403);
+      const input = await readJson(req);
+      if (task === 'settings') {
+        await writer.saveSettings(dir, input);
+        return reply(res, 200, await writer.status(dir));
+      }
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
+      return await writer.write({ dir, task, input, res, lang, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(900_000)]) });
     }
     if (url.pathname.startsWith('/studio/') && await workspaceRoute({
       req, res, path: url.pathname, library, canTag, readJson, readBytes, reply

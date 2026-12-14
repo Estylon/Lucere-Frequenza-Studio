@@ -99,7 +99,25 @@ const en = {
   'stems.engine': 'To separate the tracks the engine must be running: the studio takes the audio of the song from it.',
   'stems.engine-silent': 'The engine does not answer: to separate the tracks it must be running.',
   'stems.no-audio': 'This song has no audio yet to separate.',
-  'stems.source': 'The engine did not give the audio of the song.'
+  'stems.source': 'The engine did not give the audio of the song.',
+
+  'writer.url': 'Ollama address not valid. It is usually http://127.0.0.1:11434.',
+  'writer.local': 'The studio only talks to an Ollama on this computer (http://127.0.0.1:11434).',
+  'writer.model': 'Model name not valid.',
+  'writer.device': 'Choice not valid for where to run the model.',
+  'writer.idea': 'Write an idea first, even a few words.',
+  'writer.idea-or-caption': 'Write an idea first, or the music description.',
+  'writer.no-lyrics': 'There are no lyrics to tidy up yet.',
+  'writer.describe': 'Describe the song you want, even in a few words.',
+  'writer.task': 'Unknown request.',
+  'writer.format': 'The model did not answer in the requested format. Try again, or choose another model.',
+  'writer.empty-part': 'The model left a part of the song empty. Try again, or choose another model.',
+  'writer.empty': 'The model answered with an empty text. Try again, or choose another model.',
+  'writer.interrupted': 'The answer from Ollama broke off before the end.',
+  'writer.choose': 'Choose a model first, in the settings of the writing help.',
+  'writer.busy': 'Already writing: wait for it to finish, or stop it.',
+  'writer.offline': 'Ollama does not answer at {0}: start it and try again.',
+  'writer.failed': 'The writing did not succeed: {0}.'
 };
 
 const it = {
@@ -201,7 +219,25 @@ const it = {
   'stems.engine': 'Per separare le tracce serve il motore acceso: è da lì che lo studio prende l’audio del brano.',
   'stems.engine-silent': 'Il motore non risponde: per separare le tracce deve essere acceso.',
   'stems.no-audio': 'Questo brano non ha ancora un audio da separare.',
-  'stems.source': 'Il motore non ha dato l’audio del brano.'
+  'stems.source': 'Il motore non ha dato l’audio del brano.',
+
+  'writer.url': 'Indirizzo di Ollama non valido. Di solito è http://127.0.0.1:11434.',
+  'writer.local': 'Lo studio parla solo con un Ollama su questo computer (http://127.0.0.1:11434).',
+  'writer.model': 'Nome del modello non valido.',
+  'writer.device': 'Scelta non valida per dove far girare il modello.',
+  'writer.idea': 'Scrivi prima un’idea, anche di poche parole.',
+  'writer.idea-or-caption': 'Scrivi prima un’idea, oppure la descrizione musicale.',
+  'writer.no-lyrics': 'Non c’è ancora un testo da sistemare.',
+  'writer.describe': 'Descrivi la canzone che vuoi, anche in poche parole.',
+  'writer.task': 'Richiesta sconosciuta.',
+  'writer.format': 'Il modello non ha risposto nel formato richiesto. Riprova, oppure scegli un altro modello.',
+  'writer.empty-part': 'Il modello ha lasciato vuota una parte della canzone. Riprova, oppure scegli un altro modello.',
+  'writer.empty': 'Il modello ha risposto con un testo vuoto. Riprova, oppure scegli un altro modello.',
+  'writer.interrupted': 'La risposta di Ollama si è interrotta prima della fine.',
+  'writer.choose': 'Scegli prima un modello nelle impostazioni dell’aiuto alla scrittura.',
+  'writer.busy': 'Sto già scrivendo: attendi che finisca, oppure fermalo.',
+  'writer.offline': 'Ollama non risponde a {0}: avvialo e riprova.',
+  'writer.failed': 'La scrittura non è riuscita: {0}.'
 };
 
 export const catalogs = { en, it };

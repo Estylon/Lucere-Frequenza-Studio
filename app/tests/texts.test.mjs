@@ -21,7 +21,7 @@ async function interfaceTables() {
 test('interface texts built in JavaScript exist in both languages', async () => {
   const { en, it } = await interfaceTables();
   const used = new Set();
-  for (const file of ['public/studio.js', 'public/workspace.js', 'public/master.js', 'public/wave.js']) {
+  for (const file of ['public/studio.js', 'public/workspace.js', 'public/master.js', 'public/wave.js', 'public/stems.js']) {
     const source = await read(file);
     for (const key of keysIn(source, /\bt\(\s*'([^']+)'/g)) used.add(key);
     for (const key of keysIn(source, /\?\s*'([a-z-]+(?:\.[a-z-]+)+)'\s*:/g)) used.add(key);
@@ -58,10 +58,10 @@ test('fixed texts of the page have an Italian translation', async () => {
 
 test('server messages exist in both languages', async () => {
   const used = new Set();
-  for (const file of ['server.mjs', 'engine.mjs', 'adapters.mjs', 'library.mjs', 'lora-merge.mjs', 'media.mjs', 'mastering.mjs']) {
+  for (const file of ['server.mjs', 'engine.mjs', 'adapters.mjs', 'library.mjs', 'lora-merge.mjs', 'media.mjs', 'mastering.mjs', 'stems.mjs']) {
     const source = await read(file);
     for (const key of keysIn(source, /\b(?:fail|note|error)\(\s*'([a-z-]+\.[a-z-]+)'/g)) used.add(key);
-    if (['media.mjs', 'mastering.mjs'].includes(file)) continue;   // their other quoted names are file names (cover.png), not messages
+    if (['media.mjs', 'mastering.mjs', 'stems.mjs'].includes(file)) continue;   // their other quoted names are file names (cover.png), not messages
     for (const key of keysIn(source, /[?:]\s*'((?:engine|request|title|project|export|text|draft|option|song|id|cover|preset|bookmark|lora|port)\.[a-z-]+)'/g)) used.add(key);
     for (const key of keysIn(source, /key:\s*'([a-z-]+\.[a-z-]+)'/g)) used.add(key);
   }

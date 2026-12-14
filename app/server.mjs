@@ -15,6 +15,7 @@ import { workspaceRoute } from './workspace-routes.mjs';
 import { canTag, convertAudio, convertFormats, exportTagged, sendConverted, waveform } from './media.mjs';
 import { createWriteStream } from 'node:fs';
 import * as mastering from './mastering.mjs';
+import * as stems from './stems.mjs';
 import { fail, localize, note, requestLanguage } from './messages.mjs';
 
 const { values } = parseArgs({
@@ -40,6 +41,7 @@ const staticFiles = new Map([
   ['/i18n.js', ['i18n.js', 'text/javascript; charset=utf-8']],
   ['/master.js', ['master.js', 'text/javascript; charset=utf-8']],
   ['/wave.js', ['wave.js', 'text/javascript; charset=utf-8']],
+  ['/stems.js', ['stems.js', 'text/javascript; charset=utf-8']],
   ['/mark.png', ['mark.png', 'image/png']]
 ]);
 
@@ -328,6 +330,64 @@ const server = createServer(async (req, res) => {
           await pipeline(Readable.fromWeb(upstream.body), createWriteStream(file, { flags: 'wx' }), { signal });
         }
       }) });
+    }
+    const stem = /^\/studio\/stems(?:\/(kit|cancel|[a-f0-9]{32})(?:\/(remove|vocals|drums|bass|other|instrumental))?)?$/.exec(url.pathname);
+    if (stem) {
+      // Stems (tracks separated with Demucs): GET says whether Demucs is downloaded and which songs have stems;
+      // POST …/kit downloads it; /<song> describes the stems and the job running, makes them (POST, answers at once)
+      // or removes them (POST …/remove); POST …/cancel stops the separation; /<song>/<track> plays it or, with
+      // ?download=<name>&format=<mp3|flac|wav>, downloads it ("instrumental" is the song without the vocal, download only).
+      const [, id, action] = stem, dir = library.directory;
+      const song = /^[a-f0-9]{32}$/.test(id || '') ? id : null;
+      const python = Boolean(await stems.enginePython());
+      const state = async () => {
+        const kit = await stems.kitStatus(), job = stems.jobStatus(song);
+        return { available: canTag && python, kit: { ...kit, error: localize(lang, kit.error) }, ...job, error: localize(lang, job.error) };
+      };
+      if (req.method === 'GET' && !id) return reply(res, 200, { ...await state(), names: stems.stemOrder, ids: await stems.stemIds(dir) });
+      if (req.method === 'GET' && song && !action) return reply(res, 200, { ...await state(), stems: await stems.stemFacts(dir, song) });
+      if (req.method === 'GET' && song && action && action !== 'remove') {
+        if (!url.searchParams.has('download')) return await stems.sendStem({ dir, id: song, name: action, req, res });
+        const abort = new AbortController();
+        res.once('close', () => abort.abort());
+        const format = url.searchParams.get('format') || 'flac', title = url.searchParams.get('download') || 'Stem';
+        return await stems.exportStem({
+          dir, id: song, name: action, format, title, disposition: exportDisposition(title, format), res,
+          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(600_000)])
+        });
+      }
+      if (req.method !== 'POST' || req.headers['x-studio'] !== 'stems' || (action && action !== 'remove') || (!song && action)) {
+        throw fail('request.forbidden', 403);
+      }
+      if (id === 'kit') {
+        if (!python) throw fail('stems.python', 503);
+        stems.prepareKit();
+        return reply(res, 200, await state());
+      }
+      if (id === 'cancel') {
+        stems.cancelStems();
+        return reply(res, 200, await state());
+      }
+      if (action === 'remove') {
+        await stems.removeStems(dir, song);
+        return reply(res, 200, { ...await state(), stems: null });
+      }
+      if (!canTag) throw fail('stems.ffmpeg', 503);
+      if (!engine.url) throw fail('stems.engine', 503);
+      // Is there audio? Better to know now than once the work has started.
+      const probe = await fetch(engine.url + '/api/sessions/' + song + '/flac', { redirect: 'error', signal: AbortSignal.timeout(60_000) }).catch(() => null);
+      if (!probe) throw fail('stems.engine-silent', 503);
+      await probe.body?.cancel().catch(() => {});
+      if (!probe.ok) throw fail('stems.no-audio', 409);
+      await stems.makeStems({
+        dir, id: song,
+        async fetchSource(file, signal) {
+          const upstream = await fetch(engine.url + '/api/sessions/' + song + '/flac', { redirect: 'error', signal }).catch(() => null);
+          if (!upstream?.ok || !upstream.body) throw fail('stems.source', 503);
+          await pipeline(Readable.fromWeb(upstream.body), createWriteStream(file, { flags: 'wx' }), { signal });
+        }
+      });
+      return reply(res, 200, { ...await state(), stems: await stems.stemFacts(dir, song) });
     }
     if (url.pathname.startsWith('/studio/') && await workspaceRoute({
       req, res, path: url.pathname, library, canTag, readJson, readBytes, reply

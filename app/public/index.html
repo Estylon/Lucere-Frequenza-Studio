@@ -186,6 +186,11 @@
               </div>
             </div>
           </details>
+          <details class="detail-fold" id="stems-fold" hidden>
+            <summary data-i18n="fold.stems">Separate tracks (stems)</summary>
+            <p class="master-state" id="stems-state"></p>
+            <div class="actions"><button type="button" class="secondary" id="stems-open">Separate the tracks</button></div>
+          </details>
           <details class="detail-fold" id="track-project-fold">
             <summary data-i18n="fold.project">Project and variations</summary>
             <div class="workspace-inline">
@@ -227,6 +232,44 @@
     </div>
   </main>
 
+  <dialog id="stems-dialog" class="studio-dialog stems-dialog" aria-labelledby="stems-title">
+    <div class="section-head"><div><h2 id="stems-title" data-i18n="stems.title">Separate tracks</h2><p id="stems-song"></p></div><button class="quiet" id="stems-close" type="button" data-i18n="close">Close</button></div>
+    <p class="master-intro" data-i18n="stems.intro">Splits the song into four tracks: vocals, drums, bass and all the other instruments together. Demucs does it on your computer's processor: the graphics card stays with the engine. The original song does not change.</p>
+    <section id="stems-kit" hidden>
+      <p class="form-message" id="stems-kit-text"></p>
+      <div class="actions"><button class="primary" id="stems-kit-get" type="button">Download Demucs</button></div>
+    </section>
+    <section id="stems-make" hidden>
+      <p class="form-message" id="stems-make-text"></p>
+      <div class="actions"><button class="primary" id="stems-run" type="button" data-i18n="stems.split">Separate the tracks</button><button class="quiet" id="stems-cancel" type="button" hidden data-i18n="stems.cancel">Cancel</button></div>
+    </section>
+    <progress id="stems-progress" max="1" value="0" aria-label="Progress" hidden data-i18n-attr="aria-label:stems.progress.aria"></progress>
+    <p id="stems-feedback" class="form-message" role="status" hidden></p>
+    <section id="stems-result" aria-label="The tracks of the song" hidden data-i18n-attr="aria-label:stems.result.aria">
+      <div class="segmented compare-toggle" aria-label="What to listen to" data-i18n-attr="aria-label:stems.hear.aria">
+        <button type="button" data-stems-hear="all" aria-pressed="true" data-i18n="stems.hear.all">Everything</button>
+        <button type="button" data-stems-hear="instrumental" aria-pressed="false" data-i18n="stems.hear.instrumental">Without vocals</button>
+        <button type="button" data-stems-hear="vocals" aria-pressed="false" data-i18n="stems.hear.vocals">Vocals only</button>
+      </div>
+      <div class="compare-player">
+        <button type="button" class="secondary" id="stems-play">Play</button>
+        <span id="stems-position">0:00</span>
+        <input type="range" id="stems-seek" min="0" max="1" value="0" step="0.05" aria-label="Position in the song" data-i18n-attr="aria-label:master.seek.aria">
+        <span id="stems-duration">0:00</span>
+      </div>
+      <div id="stems-rows" class="stems-rows"></div>
+      <p class="master-about" id="stems-note"></p>
+      <p class="master-about" data-i18n="stems.caveat">The separation is not perfect: a track can keep a shadow of the others, above all in full passages. The four tracks together give the song back.</p>
+      <div class="actions">
+        <div class="downloads" id="stems-mix-downloads" aria-label="Download the song without the vocals" data-i18n-attr="aria-label:stems.mix.aria">
+          <a class="secondary" data-stem-format="mp3" download data-i18n="stems.mix.mp3">Instrumental MP3</a>
+          <a class="secondary" data-stem-format="flac" download data-i18n="stems.mix.flac">Instrumental FLAC</a>
+          <a class="secondary" data-stem-format="wav" download data-i18n="stems.mix.wav">Instrumental WAV</a>
+        </div>
+        <button type="button" class="quiet" id="stems-remove" data-i18n="stems.remove">Delete the tracks</button>
+      </div>
+    </section>
+  </dialog>
   <dialog id="master-dialog" class="studio-dialog master-dialog" aria-labelledby="master-title">
     <div class="section-head"><div><h2 id="master-title">Mastering</h2><p id="master-song"></p></div><button class="quiet" id="master-close" type="button" data-i18n="close">Close</button></div>
     <p class="master-intro" data-i18n="master.intro">Brings the song to the right loudness for listening and polishes its tone, with FFmpeg on your computer. The original song does not change: the master is one more file, one per song.</p>

@@ -344,3 +344,26 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
 .wave-row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px; min-height:30px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .wave-row .secondary { min-height:28px; padding:4px 9px; font-size:12px; }
 .wave-note { margin:2px 0 0; font-size:11px; color:var(--muted); line-height:1.4; }
+/* Separate tracks (stems) */
+.stems-dialog { width:min(94vw,600px); }
+.stems-dialog .section-head p { overflow-wrap:anywhere; }
+.stems-dialog progress { width:100%; margin-top:10px; }
+.stems-dialog .actions { align-items:center; gap:8px; }
+#stems-result .actions { justify-content:space-between; }
+#stems-result .compare-toggle { margin-top:4px; display:flex; }
+#stems-result .compare-toggle button { flex:1; white-space:normal; }
+.stems-rows { margin-top:14px; border-top:1px solid var(--line); }
+.stem-row { display:grid; grid-template-columns:minmax(92px,1.1fr) auto auto minmax(70px,1fr) auto; align-items:center; gap:7px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
+.stem-row.silent .stem-name { color:var(--muted); text-decoration:line-through; }
+.stem-name { font-weight:600; overflow-wrap:anywhere; }
+.stem-quiet { grid-column:1; grid-row:2; margin-top:-6px; font-size:11px; color:var(--muted); }
+.stem-toggle { border:1px solid var(--line); border-radius:8px; background:var(--input); color:var(--muted); padding:5px 8px; font-size:12px; cursor:pointer; }
+.stem-toggle[aria-pressed=true] { border-color:var(--accent); color:var(--text); background:#3a2c44; }
+.stem-row input[type=range] { width:100%; min-width:0; padding:0; }
+.stem-row .downloads .secondary { min-height:28px; padding:4px 6px; font-size:11px; }
+@media (max-width:520px) {
+  .stem-row { grid-template-columns:1fr auto auto; }
+  .stem-row input[type=range] { grid-column:1 / -1; }
+  .stem-row .downloads { grid-column:1 / -1; }
+  .stem-quiet { grid-column:1 / -1; grid-row:auto; margin-top:0; }
+}

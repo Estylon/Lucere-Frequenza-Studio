@@ -81,7 +81,25 @@ const en = {
   'master.engine': 'To create the master the engine must be running: the studio takes the audio of the song from it.',
   'master.no-audio': 'This song has no audio yet to make a master from.',
   'wave.ffmpeg': 'Drawing the waveform needs FFmpeg, and the studio did not find it.',
-  'wave.unreadable': 'This audio cannot be read to draw its waveform.'
+  'wave.unreadable': 'This audio cannot be read to draw its waveform.',
+
+  'stems.silent': 'This song is silent: there is nothing to separate.',
+  'stems.python': 'The Python of the engine was not found: start the engine at least once.',
+  'stems.kit': 'Demucs has not been downloaded yet.',
+  'stems.song': 'Song not valid.',
+  'stems.busy-same': 'This song is already being separated.',
+  'stems.busy': 'Another song is being separated: wait for it to finish.',
+  'stems.cancelled': 'Separation cancelled.',
+  'stems.failed': 'The separation did not succeed: {0}',
+  'stems.running': 'This song is still being separated: cancel the separation first.',
+  'stems.missing': 'This track is not there.',
+  'stems.format': 'Unknown format.',
+  'stems.download': 'Download failed: {0}.',
+  'stems.ffmpeg': 'Stems need FFmpeg, and the studio did not find it.',
+  'stems.engine': 'To separate the tracks the engine must be running: the studio takes the audio of the song from it.',
+  'stems.engine-silent': 'The engine does not answer: to separate the tracks it must be running.',
+  'stems.no-audio': 'This song has no audio yet to separate.',
+  'stems.source': 'The engine did not give the audio of the song.'
 };
 
 const it = {
@@ -165,7 +183,25 @@ const it = {
   'master.engine': 'Per creare il master serve il motore acceso: è da lì che lo studio prende l’audio del brano.',
   'master.no-audio': 'Questo brano non ha ancora un audio da cui fare il master.',
   'wave.ffmpeg': 'Per disegnare la forma d’onda serve FFmpeg, e lo studio non l’ha trovato.',
-  'wave.unreadable': 'Questo audio non si riesce a leggere per disegnarne la forma d’onda.'
+  'wave.unreadable': 'Questo audio non si riesce a leggere per disegnarne la forma d’onda.',
+
+  'stems.silent': 'Questo brano è silenzioso: non c’è niente da separare.',
+  'stems.python': 'Non trovo il Python del motore: avvia il motore almeno una volta.',
+  'stems.kit': 'Demucs non è ancora stato scaricato.',
+  'stems.song': 'Brano non valido.',
+  'stems.busy-same': 'Sto già separando questo brano.',
+  'stems.busy': 'Sto già separando un altro brano: attendi che finisca.',
+  'stems.cancelled': 'Separazione annullata.',
+  'stems.failed': 'La separazione non è riuscita: {0}',
+  'stems.running': 'Sto ancora separando questo brano: annulla prima la separazione.',
+  'stems.missing': 'Questa traccia non c’è.',
+  'stems.format': 'Formato sconosciuto.',
+  'stems.download': 'Download non riuscito: {0}.',
+  'stems.ffmpeg': 'Per gli stem serve FFmpeg, e lo studio non l’ha trovato.',
+  'stems.engine': 'Per separare le tracce serve il motore acceso: è da lì che lo studio prende l’audio del brano.',
+  'stems.engine-silent': 'Il motore non risponde: per separare le tracce deve essere acceso.',
+  'stems.no-audio': 'Questo brano non ha ancora un audio da separare.',
+  'stems.source': 'Il motore non ha dato l’audio del brano.'
 };
 
 export const catalogs = { en, it };

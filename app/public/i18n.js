@@ -152,7 +152,29 @@ const en = {
   'master.removed': 'Master deleted. The original song is as it was.',
   'wave.part.intro': 'Intro', 'wave.part.verse': 'Verse', 'wave.part.pre-chorus': 'Pre-chorus', 'wave.part.chorus': 'Chorus',
   'wave.part.interlude': 'Interlude', 'wave.part.bridge': 'Bridge', 'wave.part.outro': 'Outro',
-  'wave.position': '{0} of {1}', 'wave.cut': 'Regenerate from {0}'
+  'wave.position': '{0} of {1}', 'wave.cut': 'Regenerate from {0}',
+
+  'stems.name.vocals': 'Vocals', 'stems.name.drums': 'Drums', 'stems.name.bass': 'Bass', 'stems.name.other': 'Other instruments',
+  'stems.open': 'Open the tracks', 'stems.split': 'Separate the tracks',
+  'stems.unavailable': 'Separating the tracks needs FFmpeg and the engine installed.',
+  'stems.progress': 'Separation in progress: {0}%',
+  'stems.ready': 'Tracks ready: vocals, drums, bass, other instruments · {0}',
+  'stems.none': 'This song has no separate tracks yet.',
+  'stems.all-off': 'All the tracks are off.',
+  'stems.solo-note': 'With “Solo” you hear only the chosen tracks.',
+  'stems.solo': 'Solo', 'stems.mute': 'Mute',
+  'stems.solo.aria': 'Listen only to: {0}', 'stems.mute.aria': 'Turn off: {0}', 'stems.volume.aria': 'Volume of {0}',
+  'stems.quiet': 'almost empty',
+  'stems.download.aria': 'Download {0} of {1} as {2}', 'stems.instrumental': 'Instrumental',
+  'stems.kit.downloading': 'Downloading Demucs: {0} of {1}…',
+  'stems.kit.about': 'The first time, the studio downloads Demucs into its own folder: two small Python packages from PyPI and the “htdemucs” model from Meta’s servers, {0} in all. Each file is checked against its checksum. MIT licence.',
+  'stems.kit.get': 'Download Demucs ({0})',
+  'stems.make.progress': 'Separating the tracks: {0}%. You can close the window, the work goes on.',
+  'stems.make.other': 'Another song is being separated: wait for it to finish.',
+  'stems.make.about': 'On a recent processor a 3-minute song takes about a minute, and about 110 MB of disk space. While it works the processor is busy: a song being generated can slow down a little.',
+  'stems.remove': 'Delete the tracks',
+  'stems.removed': 'Tracks deleted. The original song is as it was.',
+  'stems.audio-error': 'The track “{0}” cannot be played.'
 };
 
 const it = {
@@ -407,7 +429,36 @@ const it = {
   'master.hear.aria': 'Versione in ascolto', 'master.original': 'Originale', 'master.seek.aria': 'Posizione nel brano',
   'master.level': 'Confronta a pari volume',
   'master.level.hint': 'Il più forte sembra sempre il migliore. A pari volume il master viene abbassato quanto basta: senti solo la differenza di timbro e di dinamica. Togli la spunta per sentire il volume vero.',
-  'master.get.mp3': 'Scarica MP3', 'master.get.flac': 'Scarica FLAC', 'master.get.wav': 'Scarica WAV'
+  'master.get.mp3': 'Scarica MP3', 'master.get.flac': 'Scarica FLAC', 'master.get.wav': 'Scarica WAV',
+
+  'stems.name.vocals': 'Voce', 'stems.name.drums': 'Batteria', 'stems.name.bass': 'Basso', 'stems.name.other': 'Altri strumenti',
+  'stems.open': 'Apri le tracce', 'stems.split': 'Separa le tracce',
+  'stems.unavailable': 'Per separare le tracce servono FFmpeg e il motore installato.',
+  'stems.progress': 'Separazione in corso: {0}%',
+  'stems.ready': 'Tracce pronte: voce, batteria, basso, altri strumenti · {0}',
+  'stems.none': 'Questo brano non ha ancora le tracce separate.',
+  'stems.all-off': 'Tutte le tracce sono spente.',
+  'stems.solo-note': 'Con «Solo» senti soltanto le tracce scelte.',
+  'stems.solo': 'Solo', 'stems.mute': 'Muto',
+  'stems.solo.aria': 'Ascolta solo: {0}', 'stems.mute.aria': 'Spegni: {0}', 'stems.volume.aria': 'Volume di {0}',
+  'stems.quiet': 'quasi vuota',
+  'stems.download.aria': 'Scarica {0} di {1} in {2}', 'stems.instrumental': 'Strumentale',
+  'stems.kit.downloading': 'Scarico Demucs: {0} di {1}…',
+  'stems.kit.about': 'La prima volta lo studio scarica Demucs nella sua cartella: due piccoli pacchetti Python da PyPI e il modello «htdemucs» dai server di Meta, {0} in tutto. Ogni file viene controllato con la sua firma. Licenza MIT.',
+  'stems.kit.get': 'Scarica Demucs ({0})',
+  'stems.make.progress': 'Separo le tracce: {0}%. Puoi chiudere la finestra, il lavoro continua.',
+  'stems.make.other': 'Sto già separando un altro brano: attendi che finisca.',
+  'stems.make.about': 'Con un processore recente un brano di 3 minuti richiede circa un minuto, e circa 110 MB di spazio. Mentre lavora, il processore è impegnato: una canzone in generazione può rallentare un po’.',
+  'stems.remove': 'Elimina le tracce',
+  'stems.removed': 'Tracce eliminate. Il brano originale è rimasto com’era.',
+  'stems.audio-error': 'La traccia «{0}» non si riesce ad ascoltare.',
+  'fold.stems': 'Tracce separate (stem)', 'stems.title': 'Tracce separate',
+  'stems.intro': 'Divide il brano in quattro tracce: voce, batteria, basso e tutti gli altri strumenti insieme. Lo fa Demucs sul processore del tuo computer: la scheda video resta al motore. Il brano originale non cambia.',
+  'stems.cancel': 'Annulla', 'stems.progress.aria': 'Avanzamento', 'stems.result.aria': 'Le tracce del brano',
+  'stems.hear.aria': 'Cosa ascoltare', 'stems.hear.all': 'Tutto', 'stems.hear.instrumental': 'Senza voce', 'stems.hear.vocals': 'Solo voce',
+  'stems.caveat': 'La separazione non è perfetta: in una traccia può restare un’ombra delle altre, soprattutto nei passaggi pieni. Le quattro tracce insieme ridanno il brano.',
+  'stems.mix.aria': 'Scarica il brano senza la voce',
+  'stems.mix.mp3': 'Strumentale MP3', 'stems.mix.flac': 'Strumentale FLAC', 'stems.mix.wav': 'Strumentale WAV'
 };
 
 export const tables = { en, it };

@@ -5,7 +5,7 @@ const byId = id => document.getElementById(id);
 const form = byId('song-form');
 const audio = byId('audio');
 const sampleRate = 48000;
-let masterDesk = null, waveDesk = null;   // mastering and waveform of the song, mounted at the end of this file
+let masterDesk = null, waveDesk = null, stemsDesk = null;   // mastering, waveform and stems of the song, mounted at the end of this file
 const running = new Set(['created', 'queued', 'running', 'pausing']);
 const downloadable = new Set(['complete', 'paused', 'stopped']);
 const statusKeys = { created: 'queued', queued: 'queued', running: 'running', pausing: 'pausing', paused: 'paused', stopped: 'stopped', complete: 'complete', failed: 'failed' };
@@ -391,6 +391,7 @@ function renderDetail() {
   workspace.paintSelection(selection);
   masterDesk?.show(rendered && !active ? selection : null);
   waveDesk?.show(rendered && !active ? selection : null);
+  stemsDesk?.show(rendered && !active ? selection : null);
   renderPlayer();
 }
 
@@ -1350,6 +1351,7 @@ onLanguage(() => {
   workspace.relabel();
   masterDesk?.relabel();
   waveDesk?.relabel();
+  stemsDesk?.relabel();
 });
 translatePage();
 
@@ -1384,3 +1386,13 @@ waveDesk = await import('./wave.js').then(kit => kit.mountWave({
   canCut, cut: prepareCut
 }), () => null);
 if (waveDesk) renderDetail();
+
+// ---- Separate tracks (stems) ----
+stemsDesk = await import('./stems.js').then(kit => kit.mountStems({
+  byId, clock,
+  selection: () => state.selected,
+  titleOf: selection => selection.item.title || selection.options.caption || t('untitled'),
+  volume: () => audio.volume,
+  pause: () => { closeLive(); audio.pause(); renderPlayer(); }
+}), () => null);
+if (stemsDesk) renderDetail();

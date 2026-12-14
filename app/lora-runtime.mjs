@@ -32,7 +32,7 @@ const text = file => readFile(file, 'utf8').catch(() => '');
 let signature = '';   // which engine environment the layered one was built for
 
 // The Python environment the engine installed for itself: the most recent one, after an engine update.
-async function engineEnvironment() {
+export async function engineEnvironment() {
   const roots = [
     process.env.ACEMUSIC_RUNTIME_DIR,
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'acemusic', 'runtime'),

@@ -36,6 +36,10 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
   These six were brought over from the author's working copy and have **not been run in this edition yet**: they
   are on the `new-features` branch until they have been. Of the song sheet, only the PDF itself was generated and
   looked at, outside the page.
+
+## 1.2.0 (2026-12-14)
+
+### Added
 - **A sound LoRA in a part of the steps only** (experimental). In the Sound card of the LoRA window, **Steps it acts
   in** makes a run-time DiT LoRA work in some of the 15 solver steps: All, Start only (1–8), End only (9–15), or
   your own first and last step. Outside the chosen steps the original DiT plays: the plugin keeps the original

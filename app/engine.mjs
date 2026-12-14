@@ -172,11 +172,11 @@ export async function startEngine(options) {
   if (options.target) args.push('--target', options.target);
   if (options.dit) args.push('--dit', options.dit);
   if (options.staged) args.push('--staged');
-  // LoRA at run time (lora-runtime.mjs): the language model runs in the layered Python environment, where
-  // vLLM finds the plugin; the plugin gets its two paths through the environment.
+  // LoRA at run time (lora-runtime.mjs): the language model and the audio workers run in the layered Python
+  // environment, where vLLM finds its plugin and the DiT's is imported; they get their paths through the environment.
   const lora = options.lora;
-  if (lora) args.push('--ar-python', lora.python);
-  const env = lora ? { ...runtimeEnv, FREQUENZA_LORA_STATE: lora.state, FREQUENZA_LORA_CACHE: lora.cache } : runtimeEnv;
+  if (lora) args.push('--ar-python', lora.python, '--audio-python', lora.python);
+  const env = lora ? { ...runtimeEnv, FREQUENZA_LORA_STATE: lora.state, FREQUENZA_LORA_CACHE: lora.cache, FREQUENZA_DIT_LORA_STATE: lora.ditState } : runtimeEnv;
   const child = spawn(binary, args, {
     cwd: appDir, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -191,8 +191,8 @@ export async function startEngine(options) {
       for (const line of lines) {
         const clean = line.replace(/\x1b\[[0-9;]*[a-z]/gi, '').trim();
         if (clean && /fail|error|cuda|memory|loading|warm|download/i.test(clean)) state.detail = clean.slice(-600);
-        // With the plugin the language model did not load: the studio starts the engine again without it.
-        if (lora && !state.loraFailed && /Language model.*failed to load/i.test(clean)) {
+        // With the plugins a model did not load: the studio starts the engine again without them.
+        if (lora && !state.loraFailed && /failed to load/i.test(clean)) {
           state.loraFailed = true;
           options.onLoraFailure?.();
         }

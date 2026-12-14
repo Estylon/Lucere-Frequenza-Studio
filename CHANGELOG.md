@@ -5,18 +5,35 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 ## Unreleased
 
 ### Added
+- **DiT LoRAs are applied while the engine runs**, like the language-model ones: Apply now puts a DiT LoRA, another
+  strength or the original DiT in use from the next song, with no restart and no 6 GB copy of the `dit` folder. The
+  engine's audio worker is started in the studio's layered Python environment (`serve --audio-python`), where a new
+  plugin, `app/lora-runtime/frequenza_dit_lora.py`, sets the DiT's weights in memory to the original ones plus the
+  chosen LoRA, always starting again from `dit/weights.safetensors`. Checked on the processor (the weights equal a
+  merged copy bit for bit, and the original ones after going back) and on the graphics card (the same seed three
+  times: original, LoRA, original again; the first and the third song identical sample for sample, no slowdown).
+  The merged copy is still built in the engine's low-VRAM mode or with a compiled DiT; a DiT choice saved as a copy
+  moves to run-time loading at the next normal start and the copy is deleted.
+- **A new LoRA window.** The Load LoRA button is now **LoRA** and says how many LoRAs are in use. The window has a
+  card for the composition (language model) and one for the sound (DiT), each with its state, a **Training** list
+  and a **Version** list. For the runs folder of Lucere AFV1 Trainer the versions show their epoch, the stopped
+  ones are marked, and the version with the lowest loss on the held-out songs is marked and proposed first; small
+  labels show rank, size, trigger word, audio tokenizer and held-out loss. Where the LoRAs come from and how it
+  works are folded away below the cards.
+- `GET /studio/adapters` also returns `ditLive`, `ditRuntime`, `ditProblem`, and for each LoRA read from a training
+  folder `epoch`, `tokenizer`, `held` and `best`; `POST /studio/adapters?dit` answers `live: true` when the DiT
+  LoRA is already in use.
 - **Free VRAM / Reload model**: a button next to the engine's state stops the engine the studio started, so that
   the graphics memory goes back to other programs, and starts it again when you want to generate. The page, the
   library, the projects and the LoRA choices stay as they are. `POST /studio/engine?unload` and `?reload`.
-- **Convert audio**: a new window, next to Load LoRA, turns an audio file from your computer into MP3, FLAC, WAV,
+- **Convert audio**: a new window, next to the LoRA button, turns an audio file from your computer into MP3, FLAC, WAV,
   M4A (AAC), OGG Vorbis or Opus, at the quality you choose. FFmpeg does it on your computer; tags are kept, and
   the cover picture too in MP3 and FLAC. It works without the engine. `GET` and `POST /studio/convert`.
-- **LoRA for the DiT (experimental)**: the Load LoRA window has a second list for the DiT LoRAs made by the DiT
-  training of Lucere AFV1 Trainer (metadata `target: dit`). Apply builds a copy of the `dit` folder with the LoRA
-  merged in (about 6 GB) and restarts the engine on it (`serve --dit`); going back to the original DiT deletes the
-  copy. It can be used together with a LoRA on the language model, which is still applied at once.
-- `POST /studio/adapters?dit` chooses the DiT LoRA for the next start; `GET /studio/adapters` also returns `dit`
-  and the `kind` of every LoRA.
+- **LoRA for the DiT (experimental)**: the LoRA window has a second card for the DiT LoRAs made by the DiT
+  training of Lucere AFV1 Trainer (metadata `target: dit`). It can be used together with a LoRA on the language
+  model.
+- `POST /studio/adapters?dit` chooses the DiT LoRA; `GET /studio/adapters` also returns `dit` and the `kind` of
+  every LoRA.
 
 ### Fixed
 - **"Apply now" on a freshly installed or updated engine.** The first time its LoRA code runs, the engine builds a

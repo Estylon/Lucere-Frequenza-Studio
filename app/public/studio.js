@@ -955,61 +955,131 @@ document.querySelectorAll('[data-part]').forEach(button => button.onclick = () =
 
 const chooser = byId('choose-adapter'), strength = byId('strength'), upload = byId('upload-adapter');
 const applyAdapter = byId('apply-adapter'), prepareAdapter = byId('prepare-adapter'), feedback = byId('loader-result');
+const sourceFeedback = byId('source-result');
 const autoTrigger = byId('auto-trigger');
 const loraFolder = byId('lora-folder');
-let loras = {}, adapterInUse = null, adapterNext = null, adaptersAvailable = true;
-// A LoRA for the DiT is a second choice, next to the one for the language model: the engine reads it at its start,
-// from a copy of the DiT with the LoRA merged in.
+// The two kinds of LoRA made by Lucere AFV1 Trainer, each in its own card: on the language model (composition)
+// and on the DiT (sound). The engine loads both while it runs; when it cannot, the studio merges them into copies.
 const ditChooser = byId('choose-dit'), ditStrength = byId('dit-strength'), ditFeedback = byId('dit-result');
 const applyDit = byId('apply-dit'), prepareDit = byId('prepare-dit');
-let ditInUse = null, ditNext = null;
-// The engine loads LoRAs while it runs: one it can take, and the base model, need no restart.
-let liveLora = false, liveRank = 0;
-const appliesNow = name => liveLora && (!name || (loras[name] && loras[name].rank <= liveRank));
+let lmLoras = {}, ditLoras = {}, adapterInUse = null, adapterNext = null, ditInUse = null, ditNext = null;
+let adaptersAvailable = true, liveLora = false, liveRank = 0, ditLive = false, ditRuntime = false;
+// A language-model LoRA the engine can take, and the base model, need no restart.
+const appliesNow = name => liveLora && (!name || (lmLoras[name] && lmLoras[name].rank <= liveRank));
 // A LoRA read from the user's own folder is named "dir:<path inside it>": shown without the prefix.
 const inFolder = name => name.startsWith('dir:'), shownName = name => inFolder(name) ? name.slice(4) : name;
+function splitLoras(all = {}) {
+  lmLoras = {};
+  ditLoras = {};
+  for (const [name, info] of Object.entries(all)) (info.kind === 'dit' ? ditLoras : lmLoras)[name] = info;
+}
 
-// Under the description: which LoRA the engine is running and whether its trigger word is being added.
+// The trainer keeps each training in a folder of its own, with one file per saved epoch: the lists follow that.
+// A LoRA's training is its folder inside the user's folder; "*" holds what was imported into the studio.
+const runOf = name => {
+  if (!inFolder(name)) return '*';
+  const path = name.slice(4), cut = path.lastIndexOf('/');
+  return cut < 0 ? '.' : path.slice(0, cut);
+};
+const runLabel = run => run === '*' ? t('lora.run.imported') : run === '.' ? t('lora.run.loose') : run;
+const number = value => currentLanguage() === 'it' ? String(value).replace('.', ',') : String(value);
+function versionLabel(name, info, withBest = true) {
+  if (runOf(name) === '*') return name;
+  const file = shownName(name).split('/').pop();
+  return (info?.epoch ? t('lora.epoch', number(info.epoch)) : file) + (/stopped/i.test(file) ? t('lora.stopped') : '')
+    + (withBest && info?.best ? t('lora.best') : '');
+}
+// "Training · Epoch 6 × 1.00": a choice as the state lines and the notes show it.
+function choiceLabel(choice, infos, none) {
+  if (!choice) return none;
+  const run = runOf(choice.name), version = versionLabel(choice.name, infos[choice.name], false);
+  return (run === '*' || run === '.' ? version : run + ' · ' + version) + ' × ' + Number(choice.scale).toFixed(2);
+}
+// Two lists side by side: the trainings, and the versions of the chosen one. fileSelect holds the LoRA's name.
+// Choosing a training proposes its best version on the held-out songs, else the last one saved.
+function loraPicker(runSelect, fileSelect, noneKey) {
+  let entries = {};
+  const byName = (a, b) => shownName(a).localeCompare(shownName(b), undefined, { numeric: true });
+  function showVersions(selected) {
+    const names = Object.keys(entries).filter(name => runOf(name) === runSelect.value).sort(byName);
+    fileSelect.replaceChildren(...(runSelect.value ? names.map(name => new Option(versionLabel(name, entries[name]), name)) : [new Option('—', '')]));
+    fileSelect.value = names.includes(selected) ? selected : names.find(name => entries[name].best) ?? names.at(-1) ?? '';
+  }
+  runSelect.onchange = () => { showVersions(); fileSelect.onchange(); };
+  return {
+    fill(all, selected) {
+      entries = all;
+      const order = run => run === '*' ? 2 : run === '.' ? 1 : 0;
+      const runs = [...new Set(Object.keys(all).map(runOf))].sort((a, b) => order(a) - order(b) || a.localeCompare(b, undefined, { numeric: true }));
+      const count = run => Object.keys(all).filter(name => runOf(name) === run).length;
+      runSelect.replaceChildren(new Option(t(noneKey), ''), ...runs.map(run => new Option(runLabel(run)
+        + (count(run) > 1 ? t(run === '*' || run === '.' ? 'lora.run.files' : 'lora.run.versions', count(run)) : ''), run)));
+      runSelect.value = all[selected] ? runOf(selected) : '';
+      showVersions(selected);
+    }
+  };
+}
+const lmPicker = loraPicker(byId('choose-run'), chooser, 'lora.run.none');
+const ditPicker = loraPicker(byId('choose-ditrun'), ditChooser, 'dit.run.none');
+// The facts of one LoRA as small labels: kind, rank, size, and what the trainer wrote about it.
+function showFacts(target, info, kindKey) {
+  target.hidden = !info;
+  if (!info) return;
+  const fact = (text, title, best) => {
+    const item = document.createElement('span');
+    item.textContent = text;
+    if (title) item.title = title;
+    if (best) item.dataset.best = '';
+    return item;
+  };
+  target.replaceChildren(...[
+    fact(t(kindKey)),
+    fact(t('lora.fact.rank', info.rank)),
+    fact(t('lora.fact.mb', info.mb)),
+    info.trigger && fact(t('lora.fact.trigger', info.trigger), t('lora.fact.trigger.title')),
+    info.tokenizer && fact(t('lora.fact.tokenizer', info.tokenizer), t('lora.fact.tokenizer.title')),
+    Number.isFinite(info.held) && fact(t('lora.fact.held', number(info.held.toFixed(3))) + (info.best ? t('lora.fact.lowest') : ''), t('lora.fact.held.title'), info.best)
+  ].filter(Boolean));
+}
+// Under the description: which LoRAs the engine is running and whether the trigger word is being added. The
+// button that opens the LoRA window says how many are in use.
 function showTriggerNote() {
   const used = adapterInUse, line = byId('trigger-note'), notes = [];
-  if (used?.trigger) notes.push(t(used.auto === false ? 'lora.note.off' : 'lora.note.on', shownName(used.name), used.scale, used.trigger));
-  if (ditInUse) notes.push(t('dit.note', shownName(ditInUse.name), ditInUse.scale));
+  if (used?.trigger) notes.push(t(used.auto === false ? 'lora.note.off' : 'lora.note.on', choiceLabel(used, lmLoras), used.trigger));
+  if (ditInUse) notes.push(t('dit.note', choiceLabel(ditInUse, ditLoras)));
   line.hidden = !notes.length;
   line.textContent = notes.join(' ');
+  const active = Boolean(used) + Boolean(ditInUse);
+  byId('load-lora').textContent = active ? t(active === 1 ? 'lora.active.one' : 'lora.active.many', active) : t('lora.open');
 }
-function showDit() {
-  const label = choice => choice ? shownName(choice.name) + ' × ' + choice.scale : t('dit.base');
-  const lora = loras[ditChooser.value];
-  byId('dit-applied').textContent = adaptersAvailable ? t('lora.applied', label(ditInUse), label(ditNext)) : t('lora.unavailable');
-  byId('dit-help').hidden = !lora;
-  if (lora) byId('dit-help').textContent = t('dit.help', lora.rank, lora.mb);
-  ditChooser.options[0].textContent = t('dit.base.option');
-  for (const option of ditChooser.options) {
-    if (inFolder(option.value)) option.textContent = shownName(option.value) + ' · ' + t('lora.from-folder');
-  }
-  applyDit.textContent = t('lora.apply');
-  ditStrength.disabled = !ditChooser.value;
-  byId('dit-scale-label').textContent = ditChooser.value ? Number(ditStrength.value).toFixed(2) : '—';
+function showState(target, current, next, infos, none) {
+  target.dataset.on = Boolean(adaptersAvailable && current);
+  if (!adaptersAvailable) return void (target.textContent = t('lora.unavailable'));
+  const now = choiceLabel(current, infos, none), later = choiceLabel(next, infos, none);
+  target.textContent = t('lora.state', now) + (later === now ? '' : t('lora.state.next', later));
 }
 function showScale() {
-  const lora = loras[chooser.value];
-  byId('lora-help').hidden = !lora;
-  if (lora) byId('lora-help').textContent = t('lora.help', lora.rank, lora.mb)
-    + (lora.trigger ? t('lora.help.trigger', lora.trigger) : '') + t('lora.help.strength')
-    + (appliesNow(chooser.value) ? t('lora.help.now') : '');
+  const lora = lmLoras[chooser.value];
+  showFacts(byId('lm-help'), lora, 'lora.kind.lm');
   byId('auto-trigger-row').hidden = !lora?.trigger;
   applyAdapter.textContent = appliesNow(chooser.value) ? t('lora.apply.now') : t('lora.apply');
   prepareAdapter.hidden = Boolean(appliesNow(chooser.value));
   strength.disabled = !chooser.value;
   byId('scale-label').textContent = chooser.value ? Number(strength.value).toFixed(2) : '—';
 }
+function showDit() {
+  showFacts(byId('dit-help'), ditLoras[ditChooser.value], 'lora.kind.dit');
+  applyDit.textContent = ditLive ? t('lora.apply.now') : t('lora.apply');
+  prepareDit.hidden = ditLive;
+  ditStrength.disabled = !ditChooser.value;
+  byId('dit-scale-label').textContent = ditChooser.value ? Number(ditStrength.value).toFixed(2) : '—';
+}
+// What depends on the language and is not a fixed text: the two lists and the state of the two cards.
 function showApplied() {
-  const label = choice => choice ? shownName(choice.name) + ' × ' + choice.scale : t('lora.base');
-  for (const option of chooser.options) {
-    if (inFolder(option.value)) option.textContent = shownName(option.value) + ' · ' + t('lora.from-folder');
-  }
-  byId('applied').textContent = adaptersAvailable ? t('lora.applied', label(adapterInUse), label(adapterNext)) : t('lora.unavailable');
-  chooser.options[0].textContent = t('lora.base.option');
+  lmPicker.fill(lmLoras, chooser.value);
+  ditPicker.fill(ditLoras, ditChooser.value);
+  showState(byId('applied'), adapterInUse, adapterNext, lmLoras, t('lora.base'));
+  showState(byId('dit-applied'), ditInUse, ditNext, ditLoras, t('dit.base'));
 }
 chooser.onchange = () => { strength.value = 1; showScale(); };
 strength.oninput = showScale;
@@ -1017,7 +1087,7 @@ ditChooser.onchange = () => { ditStrength.value = 1; showDit(); };
 ditStrength.oninput = showDit;
 async function loadAdapters(selected) {
   const data = await request('/studio/adapters');
-  loras = data.loras || {};
+  splitLoras(data.loras);
   adapterInUse = data.current;
   adapterNext = data.next;
   ditInUse = data.dit?.current || null;
@@ -1025,35 +1095,36 @@ async function loadAdapters(selected) {
   adaptersAvailable = data.available !== false;
   liveLora = Boolean(data.live);
   liveRank = data.maxRank || 0;
+  ditLive = Boolean(data.ditLive);
+  ditRuntime = Boolean(data.ditRuntime);
   loraFolder.value = data.folder || '';
-  // imported LoRAs first, then the ones of the folder; lora-e2 before lora-e10
-  const order = (a, b) => inFolder(a) - inFolder(b) || a.localeCompare(b, undefined, { numeric: true });
-  const names = kind => Object.keys(loras).filter(name => (loras[name].kind === 'dit') === (kind === 'dit')).sort(order);
-  chooser.replaceChildren(new Option(t('lora.base.option'), ''), ...names('lm').map(name => new Option(shownName(name), name)));
-  ditChooser.replaceChildren(new Option(t('dit.base.option'), ''), ...names('dit').map(name => new Option(shownName(name), name)));
-  showTriggerNote();
-  // a file just imported is selected in the list of its kind
-  const forDit = selected && loras[selected]?.kind === 'dit', forLm = selected && !forDit;
-  chooser.value = (forLm ? selected : data.next?.name) ?? '';
-  autoTrigger.checked = (chooser.value && chooser.value === data.current?.name ? data.current.auto : data.next?.auto) !== false;
-  strength.value = forLm ? 1 : data.next?.scale ?? 1;
-  ditChooser.value = (forDit ? selected : ditNext?.name) ?? '';
+  // a file just imported is chosen in the card of its kind
+  const forDit = Boolean(selected && ditLoras[selected]), forLm = Boolean(selected && lmLoras[selected]);
+  lmPicker.fill(lmLoras, (forLm ? selected : adapterNext?.name) ?? '');
+  ditPicker.fill(ditLoras, (forDit ? selected : ditNext?.name) ?? '');
+  autoTrigger.checked = (chooser.value && chooser.value === adapterInUse?.name ? adapterInUse.auto : adapterNext?.auto) !== false;
+  strength.value = forLm ? 1 : adapterNext?.scale ?? 1;
   ditStrength.value = forDit ? 1 : ditNext?.scale ?? 1;
   showScale();
-  showApplied();
   showDit();
-  applyAdapter.disabled = prepareAdapter.disabled = applyDit.disabled = prepareDit.disabled = !adaptersAvailable;
+  showTriggerNote();
+  showState(byId('applied'), adapterInUse, adapterNext, lmLoras, t('lora.base'));
+  showState(byId('dit-applied'), ditInUse, ditNext, ditLoras, t('dit.base'));
+  // Nothing to choose from yet: show where the LoRAs come from.
+  if (!Object.keys(data.loras || {}).length) byId('lora-source').open = true;
   if (data.busy) feedback.textContent = t('lora.busy');
   else if (data.problem) feedback.textContent = t('lora.problem', data.problem);
+  if (data.ditProblem) ditFeedback.textContent = t('dit.problem', data.ditProblem);
 }
+const loraControls = [applyAdapter, prepareAdapter, upload, chooser, byId('choose-run'), applyDit, prepareDit, ditChooser, byId('choose-ditrun'), byId('save-folder')];
+const applyControls = [applyAdapter, prepareAdapter, applyDit, prepareDit];
 async function adapterTask(task, result = feedback) {
-  applyAdapter.disabled = prepareAdapter.disabled = applyDit.disabled = prepareDit.disabled = upload.disabled = chooser.disabled = ditChooser.disabled = true;
-  result.textContent = '';
+  for (const control of loraControls) control.disabled = true;
+  feedback.textContent = ditFeedback.textContent = sourceFeedback.textContent = '';
   try { await task(); }
   catch (error) { result.textContent = error.message; }
   finally {
-    upload.disabled = chooser.disabled = ditChooser.disabled = false;
-    applyAdapter.disabled = prepareAdapter.disabled = applyDit.disabled = prepareDit.disabled = !adaptersAvailable;
+    for (const control of loraControls) control.disabled = applyControls.includes(control) && !adaptersAvailable;
     upload.value = '';
   }
 }
@@ -1079,22 +1150,27 @@ autoTrigger.onchange = () => {
     feedback.textContent = t(autoTrigger.checked ? 'lora.trigger.on' : 'lora.trigger.off');
   });
 };
-request('/studio/adapters').then(data => { adapterInUse = data.current; ditInUse = data.dit?.current || null; showTriggerNote(); }).catch(() => {});
+request('/studio/adapters').then(data => {
+  splitLoras(data.loras);
+  adapterInUse = data.current;
+  ditInUse = data.dit?.current || null;
+  showTriggerNote();
+}).catch(() => {});
 upload.onchange = () => adapterTask(async () => {
   const file = upload.files[0];
   if (!file) return;
   if (file.size > 700000000 || !file.name.endsWith('.safetensors')) throw new Error(t('lora.file'));
-  feedback.textContent = t('lora.importing');
+  sourceFeedback.textContent = t('lora.importing');
   const name = file.name.slice(0, -12).replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^[_-]+/, '').slice(0, 60);
   const result = await sendAdapter('?import=' + encodeURIComponent(name), file, 'application/octet-stream');
   await loadAdapters(result.name);
-  feedback.textContent = t('lora.imported');
-});
+  sourceFeedback.textContent = t('lora.imported');
+}, sourceFeedback);
 byId('save-folder').onclick = () => adapterTask(async () => {
   const result = await sendAdapter('?folder', JSON.stringify({ folder: loraFolder.value.trim() }), 'application/json');
   await loadAdapters();
-  feedback.textContent = result.folder ? t('lora.folder.read', result.count) : t('lora.folder.none');
-});
+  sourceFeedback.textContent = result.folder ? t('lora.folder.read', result.count) : t('lora.folder.none');
+}, sourceFeedback);
 prepareAdapter.onclick = () => adapterTask(async () => {
   feedback.textContent = t('lora.preparing');
   await sendAdapter('', adapterChoice(), 'application/json');
@@ -1105,7 +1181,7 @@ applyAdapter.onclick = () => {
   const now = appliesNow(chooser.value);
   if (!now && !confirm(t('lora.confirm'))) return;
   adapterTask(async () => {
-    const what = chooser.value ? shownName(chooser.value) + ' × ' + Number(strength.value).toFixed(2) : t('lora.base');
+    const what = chooser.value ? choiceLabel({ name: chooser.value, scale: strength.value }, lmLoras) : t('lora.base');
     feedback.textContent = now ? t('lora.applying') : t('lora.merging');
     const result = await sendAdapter('', adapterChoice(), 'application/json');
     if (result.live) {
@@ -1124,20 +1200,33 @@ applyAdapter.onclick = () => {
     feedback.textContent = t('lora.done', what);
   });
 };
-// The DiT LoRA: the copy of the DiT is built when the choice is sent, and the engine starts on it.
+// The DiT LoRA: applied in memory by the running engine, or, where that is not possible, merged into a copy of
+// the DiT when the choice is sent, for the engine to start on.
 const ditChoice = () => JSON.stringify({ name: ditChooser.value, scale: Number(ditStrength.value) });
+const ditWorking = () => ditChooser.value && !ditRuntime ? t('dit.merging') : t('dit.saving');
 prepareDit.onclick = () => adapterTask(async () => {
-  if (ditChooser.value) ditFeedback.textContent = t('dit.merging');
+  ditFeedback.textContent = ditWorking();
   await sendAdapter('?dit', ditChoice(), 'application/json');
   await loadAdapters();
   ditFeedback.textContent = t('lora.saved');
 }, ditFeedback);
 applyDit.onclick = () => {
-  if (!confirm(t('lora.confirm'))) return;
+  const now = ditLive;
+  if (!now && !confirm(t('lora.confirm'))) return;
   adapterTask(async () => {
-    const what = ditChooser.value ? shownName(ditChooser.value) + ' × ' + Number(ditStrength.value).toFixed(2) : t('dit.base');
-    ditFeedback.textContent = ditChooser.value ? t('dit.merging') : t('lora.restarting');
-    await sendAdapter('?dit', ditChoice(), 'application/json');
+    const what = ditChooser.value ? choiceLabel({ name: ditChooser.value, scale: ditStrength.value }, ditLoras) : t('dit.base');
+    ditFeedback.textContent = now ? t('lora.applying') : ditWorking();
+    const result = await sendAdapter('?dit', ditChoice(), 'application/json');
+    if (result.live) {
+      await loadAdapters();
+      ditFeedback.textContent = t('dit.applied.now', what);
+      return;
+    }
+    if (now && !confirm(t('lora.confirm.fallback'))) {
+      await loadAdapters();
+      ditFeedback.textContent = t('lora.saved.next');
+      return;
+    }
     ditFeedback.textContent = t('lora.restarting');
     await sendAdapter('?restart', '{}', 'application/json');
     await loadAdapters();

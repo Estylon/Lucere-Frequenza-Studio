@@ -256,7 +256,44 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
 }
 
 #loader p { font-size:13px; line-height:1.55; color:var(--muted); margin:14px 0; overflow-wrap:anywhere; }
-#loader #loader-result { color:var(--accent); }
+#loader .section-head p { margin:4px 0 0; }
+/* The LoRA window: one card for the language model (composition), one for the DiT (sound). */
+.lora-dialog { width:min(94vw,680px); }
+.lora-dialog > .section-head { align-items:flex-start; }
+.lora-card { border:1px solid var(--line); border-radius:14px; background:var(--panel-soft); padding:16px; margin:0 0 12px; }
+.lora-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.lora-head h3 { font-size:16px; letter-spacing:-.01em; }
+.lora-head h3 small { margin-left:6px; font-size:11px; font-weight:500; color:var(--muted); letter-spacing:0; }
+.lora-state { display:inline-flex; align-items:center; gap:7px; min-width:0; max-width:100%; border:1px solid var(--line); border-radius:30px; padding:4px 10px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.lora-state::before { content:""; flex:0 0 auto; width:7px; height:7px; border-radius:50%; background:#6f6478; }
+.lora-state[data-on=true] { color:var(--text); border-color:#4d6b5a; }
+.lora-state[data-on=true]::before { background:var(--green); box-shadow:0 0 10px #9de3b855; }
+#loader .lora-lead { margin:8px 0 14px; }
+.lora-pick { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:10px; }
+.lora-pick .field { margin-bottom:10px; }
+.lora-pick select { width:100%; }
+#loader .lora-meta { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 14px; }
+.lora-meta span { border:1px solid var(--line); border-radius:30px; padding:3px 9px; font-size:12px; color:#e3d6ec; background:var(--input); }
+.lora-meta span[data-best] { border-color:#4d6b5a; color:var(--green); }
+.lora-strength { margin-bottom:12px; }
+.lora-strength-head { display:flex; justify-content:space-between; align-items:baseline; }
+.lora-strength output { font:12px ui-monospace,monospace; color:var(--accent); }
+.lora-strength input[type=range] { width:100%; padding:0; }
+.lora-strength small { font-weight:400; font-size:12px; color:var(--muted); line-height:1.45; }
+.lora-card .check { align-items:flex-start; line-height:1.4; }
+.lora-card .check input { margin-top:2px; }
+.lora-card .actions { gap:8px; }
+.lora-card .actions .primary { width:auto; flex:1 1 210px; margin-top:0; min-height:42px; }
+.lora-card .actions .secondary { min-height:42px; padding:6px 14px; border-radius:10px; font-size:13px; }
+#loader .lora-result { margin:10px 0 0; color:var(--accent); }
+#loader .lora-result:empty { display:none; }
+.lora-more { border:1px solid var(--line); border-radius:12px; padding:0 14px; margin:0 0 10px; }
+.lora-more[open] { padding-bottom:12px; }
+.lora-more summary { padding:12px 0; }
+.lora-more .actions { margin-bottom:2px; }
+#loader .lora-more p { margin:10px 0; }
+#loader .lora-more b { color:#e3d6ec; }
+@media(max-width:520px) { .lora-pick { grid-template-columns:minmax(0,1fr); gap:0; } .lora-card { padding:13px; } }
 #load-lora { margin-left:auto; }
 #strength { accent-color:var(--accent); padding:0; }
 @media(max-width:520px) { .desk .compact { width:100%; } .desk .compact button,#load-lora { flex:1; } }

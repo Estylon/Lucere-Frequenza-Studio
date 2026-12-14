@@ -2,7 +2,7 @@
 
 *[English version](README.md)*
 
-Uno studio locale per scrivere, ascoltare ed esportare canzoni con [ACE Music](https://acemusic.ai/) V1 Flash, con il pulsante **Carica LoRA** per i LoRA fatti con [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
+Uno studio locale per scrivere, ascoltare ed esportare canzoni con [ACE Music](https://acemusic.ai/) V1 Flash, con il pulsante **LoRA** per i LoRA fatti con [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
 Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, esportazioni con i metadati, un convertitore audio e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
 
@@ -12,7 +12,7 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 
 - Windows 10/11 a 64 bit
 - Una scheda grafica NVIDIA. Sviluppato e provato solo su Windows 11 con una RTX 4090 (24 GB). L'installazione scarica i pesi a precisione piena (BF16); con schede con meno memoria il motore potrebbe non starci
-- Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA va fuso in una copia del modello, oppure circa 6 GB per un LoRA sul DiT (vedi [Carica LoRA](#carica-lora))
+- Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA sul modello di composizione va fuso in una copia del modello, oppure circa 6 GB per un LoRA sul DiT (vedi [LoRA](#lora))
 - [Pinokio](https://pinokio.co/), oppure Node.js 22.13 o successivo. Lo studio in sé non richiede pacchetti npm né Python
 - Facoltativo: FFmpeg nel `PATH`, per scrivere artista, album e copertina negli MP3 e FLAC esportati e per [convertire file audio](#converti-audio)
 
@@ -65,7 +65,7 @@ Mentre il modello è scaricato lo stato dice *Modello scaricato · VRAM libera* 
 
 ## Converti audio
 
-**Converti audio**, accanto a Carica LoRA, trasforma un file audio del tuo computer in un altro formato: per esempio un FLAC in un MP3.
+**Converti audio**, accanto al pulsante LoRA, trasforma un file audio del tuo computer in un altro formato: per esempio un FLAC in un MP3.
 
 1. Premi **Converti audio** e scegli il file (fino a 2 GB; qualsiasi cosa FFmpeg sappia leggere, compreso l'audio di un video).
 2. Scegli il formato e, dove c'è una scelta, la qualità: MP3 (320, 256, 192 o 128 kbps), FLAC, WAV (24 o 16 bit), M4A con AAC (256, 192 o 128 kbps), OGG Vorbis (256, 192 o 128 kbps), Opus (192, 128 o 96 kbps).
@@ -73,56 +73,47 @@ Mentre il modello è scaricato lo stato dice *Modello scaricato · VRAM libera* 
 
 La conversione la fa FFmpeg sul tuo computer: deve essere nel `PATH` (oppure indicato dalla variabile `FREQUENZA_FFMPEG`); la finestra elenca solo i formati che il tuo FFmpeg sa scrivere. Niente viene mandato altrove e il motore non c'entra, quindi funziona anche mentre il motore si sta caricando o è spento. Titolo, artista e album vengono conservati; la copertina viene conservata in MP3 e FLAC. Lo studio tiene il file convertito nella sua cartella dei dati solo fino alla conversione successiva, o per quindici minuti, e converte un file alla volta.
 
-## Carica LoRA
+## LoRA
 
-Lo studio carica i LoRA sul modello di composizione di ACE Music V1 Flash: i file prodotti da [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), che usano il formato dei LoRA della comunità (tensori `<strato>/<modulo>/A` e `/B`, `rank` e `alpha` nei metadati). Un file pesa circa 120 MB a rank 32. I LoRA sul DiT hanno un elenco a parte nella stessa finestra: vedi [Un LoRA sul DiT](#un-lora-sul-dit-sperimentale).
+Il pulsante **LoRA** apre una finestra con due schede, una per ciascun tipo di LoRA che [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) produce. Si possono usare insieme, ed entrambi vengono applicati mentre il motore è acceso.
 
-1. Premi **Carica LoRA**.
-2. Di' allo studio dove sono i tuoi LoRA, in uno di questi due modi:
-   - **Cartella dei tuoi LoRA**: scrivi il percorso completo di una cartella (per esempio la cartella `data/runs` di Lucere AFV1 Trainer) e premi **Leggi questa cartella**. Tutti i LoRA che contiene, anche nelle sottocartelle fino a tre livelli, compaiono nell'elenco segnati *dalla tua cartella*. Non viene copiato nulla: un LoRA che alleni domani c'è già la prossima volta che apri la finestra.
-   - **Importa un file LoRA**: scegli un file `.safetensors` (fino a 700 MB). Viene copiato in `app/data/adapters`.
-3. Scegli un LoRA nell'elenco. La finestra mostra il rank e, se il file la contiene, la parola chiave che richiama lo stile.
-4. Regola l'**intensità**. 1 è il LoRA così com'è stato allenato. Valori più alti accentuano l'effetto ma il testo comincia a perdersi; nelle nostre prove le parole hanno retto fino a circa 1,2.
-5. Premi **Applica subito**. Il LoRA è in uso dalla canzone successiva: il motore non viene riavviato e accanto al modello non viene scritto nulla. Lo stesso vale per cambiare intensità, scegliere un altro LoRA o tornare al **Modello base**.
+- **Composizione**: i LoRA sul modello di composizione, quello che scrive la canzone (melodia, struttura, stile, voce). Usano lo stesso formato dei LoRA della comunità per ACE Music V1 Flash (tensori `<strato>/<modulo>/A` e `/B`, `rank` e `alpha` nei metadati); un file pesa circa 120 MB a rank 32.
+- **Suono · DiT · sperimentale**: i LoRA sul DiT, la parte del modello che trasforma la composizione in suono (timbro, strumenti, resa del mix). Un file di questo tipo ha `target: dit` nei metadati e nomina i tensori di `dit/weights.safetensors` che cambia (`<nome del tensore>.A` e `.B`); pesa circa 63 MB a rank 16 e non ha parola chiave.
 
-Lo studio rifiuta il cambio mentre una canzone è in corso o in coda: una canzone è fatta di tre passaggi del modello di composizione, e un cambio a metà mescolerebbe due modelli nella stessa canzone. Aspetta che finisca e applica di nuovo.
+1. Premi **LoRA**. Il pulsante dice quanti LoRA sono in uso (*LoRA · 1 attivo*).
+2. La prima volta apri **Da dove arrivano i LoRA** e di' allo studio dove sono i tuoi LoRA:
+   - **Cartella dei training**: scrivi il percorso completo della cartella `data/runs` di Lucere AFV1 Trainer e premi **Leggi questa cartella**. Ogni training compare negli elenchi con tutte le versioni che ha salvato, anche mentre è ancora in corso (riapri la finestra per vedere le nuove). Va bene anche qualsiasi altra cartella di file LoRA, fino a tre livelli di sottocartelle. Niente viene copiato.
+   - **Importa un file LoRA**: scegli un file `.safetensors` (fino a 700 MB). Viene copiato in `app/data/adapters` e compare sotto *Importati nello studio*.
+3. Nella scheda del tipo che vuoi, scegli il **Training** e poi la **Versione**. Il trainer salva un LoRA a ogni epoca: l'elenco mostra l'epoca di ogni file e segna *migliore al controllo*, la versione con l'errore più basso sulle canzoni che il trainer tiene da parte, che è quella proposta quando scegli un training. È un buon punto di partenza, ma decide l'orecchio. Sotto gli elenchi, piccole etichette mostrano rank, dimensione, parola chiave, il tokenizer audio usato dal trainer e il valore di *controllo*, che serve solo a confrontare le versioni dello stesso training.
+4. Imposta l'**intensità**. 1 è il LoRA così com'è stato allenato. Sulla composizione, valori più alti spingono di più l'effetto ma il testo comincia a perdersi; nelle nostre prove le parole tenevano fino a circa 1,2.
+5. Premi **Applica subito**. Il LoRA è in uso dalla canzone successiva: il motore non viene riavviato e accanto al modello non viene scritto niente. Lo stesso vale per cambiare intensità o versione, o per scegliere **Nessuno · modello base** o **Nessuno · DiT originale**.
 
-**Parola chiave automatica.** Finché è in uso un LoRA con una parola chiave, lo studio la mette all'inizio di ogni descrizione (`parola, descrizione…`), anche per le richieste fatte via API. Non la ripete se la descrizione comincia già con quella parola, e una descrizione vuota resta vuota. Sotto il campo della descrizione una riga dice quale LoRA è in uso. Per scriverla a mano togli la spunta **Aggiungi da solo la parola chiave** nella finestra Carica LoRA: per il LoRA in uso vale da subito, senza riavvio.
+Lo studio rifiuta un cambio mentre una canzone è in lavorazione o in coda: una canzone si fa in più passaggi, e un cambio a metà mescolerebbe due modelli nella stessa canzone. Aspetta che finisca e applica di nuovo.
+
+**Parola chiave automatica.** Finché è in uso un LoRA di composizione con una parola chiave, lo studio la mette all'inizio di ogni descrizione (`parola, descrizione…`), anche per le richieste mandate tramite API. Non la ripete se la descrizione comincia già con quella parola, e una descrizione vuota resta vuota. Una riga sotto il campo della descrizione dice quali LoRA sono in uso. Togli la spunta da **Aggiungi da solo la parola chiave …** nella scheda Composizione per scriverla tu: per il LoRA in uso vale da subito, senza riavvio.
 
 ### Come funziona
 
-Il modello di composizione del motore gira su [vLLM](https://github.com/vllm-project/vllm), che sa aggiungere un LoRA a ogni richiesta, ma il motore non ha un'opzione per attivarlo. Lo studio lo fa da fuori, senza cambiare nessun file del motore:
+Il motore non ha un'opzione per i LoRA. Lo studio li aggiunge da fuori, senza cambiare alcun file del motore o del modello:
 
-- All'avvio prepara un piccolo ambiente Python in `app/data/lora-runtime/python` che punta all'ambiente del motore e aggiunge un solo plugin di vLLM (`app/lora-runtime/frequenza_lora.py`). Bastano pochi secondi, una volta per ogni versione del motore.
-- Avvia il motore con `serve --ar-python <quell'ambiente>`. Il plugin accende il supporto LoRA di vLLM e dà a ogni richiesta il LoRA scritto in `app/data/lora-runtime/state.json`, che **Applica subito** riscrive.
-- Il LoRA viene convertito una volta nel formato che vLLM legge e tenuto in `app/data/lora-runtime/cache` (grande più o meno quanto il LoRA; resta solo quello in uso).
+- All'avvio costruisce un piccolo ambiente Python in `app/data/lora-runtime/python` che punta all'ambiente del motore e aggiunge due plugin da `app/lora-runtime`. Ci vogliono pochi secondi, una volta per ogni versione del motore. Poi avvia il motore con `serve --ar-python <quell'ambiente> --audio-python <quell'ambiente>`.
+- **Composizione.** Il modello di composizione del motore gira su [vLLM](https://github.com/vllm-project/vllm), che può aggiungere un LoRA a ogni richiesta. Il plugin per vLLM (`frequenza_lora.py`) accende questa possibilità e dà a ogni richiesta il LoRA scritto in `app/data/lora-runtime/state.json`, che **Applica subito** riscrive. Il LoRA viene convertito una volta nel formato che vLLM legge e tenuto in `app/data/lora-runtime/cache` (solo quello in uso).
+- **Suono.** Il DiT gira nel processo audio del motore. Lì il secondo plugin (`frequenza_dit_lora.py`) legge `app/data/lora-runtime/dit-state.json` prima di ogni pezzo di audio e porta ogni peso toccato dal LoRA a `W + B·A · alpha/rank · intensità`, ripartendo sempre dal peso originale letto da `dit/weights.safetensors`. Un altro LoRA o un'altra intensità non si sommano mai al precedente, e tornare al DiT originale ridà esattamente i pesi originali. Cambiare un LoRA sul DiT richiede pochi secondi, all'inizio della canzone successiva.
 
-Che cosa aspettarsi, misurato sull'unico computer su cui è stato provato (Windows 11, RTX 4090): il risultato coincide con quello della copia fusa a meno degli arrotondamenti, lo stesso seme con lo stesso LoRA ridà la stessa canzone, e una canzone con un LoRA richiede un po' più di tempo di una senza (una canzone di 45 secondi ha richiesto 17-18 secondi con il modello base e 21-25 con un LoRA). Con il caricamento al volo attivo anche il modello base arrotonda i numeri in modo leggermente diverso: un seme annotato con una versione precedente dello studio può dare ora una canzone diversa.
+Che cosa aspettarsi, misurato sull'unica macchina di prova (Windows 11, RTX 4090):
+
+- Composizione: il risultato coincide con la copia fusa a meno degli arrotondamenti, lo stesso seed con lo stesso LoRA ridà la stessa canzone, e una canzone con un LoRA richiede un po' più di tempo di una senza (una canzone di 45 secondi richiedeva da 17 a 18 secondi con il modello base e da 21 a 25 con un LoRA). Con il caricamento al volo acceso anche il modello base arrotonda i numeri in modo leggermente diverso, quindi un seed annotato con una versione precedente dello studio può dare ora una canzone diversa.
+- Suono: in una prova sul processore i pesi in memoria erano, bit per bit, quelli di una copia del DiT con il LoRA fuso dentro, e tornavano quelli originali togliendolo. Sulla scheda video, la stessa canzone di 30 secondi con lo stesso seed, fatta tre volte (DiT originale, LoRA sul DiT applicato subito, di nuovo DiT originale), ha dato la seconda volta la stessa composizione con un suono diverso, e il primo e il terzo file audio identici campione per campione. Ogni canzone ha richiesto da 8 a 10 secondi, con o senza LoRA. Quanto si sente dipende dal LoRA: nelle prove del trainer l'effetto di un LoRA sul DiT era piccolo.
 
 ### Quando serve ancora una copia del modello
 
-In questi casi il pulsante dice **Applica e riavvia il motore** e lo studio fa quello che le versioni precedenti facevano sempre: prepara una copia del modello di composizione con il LoRA fuso dentro (circa 4 GB, pochi secondi) e riavvia il motore su quella copia (`serve --target`), che torna pronto in due o tre minuti (sul nostro computer un avvio su una copia fusa ha richiesto circa due minuti e mezzo, contro circa uno sul modello base). Le generazioni in corso si interrompono. **Prepara per il prossimo avvio** salva la scelta senza riavviare.
+In questi casi il pulsante dice **Applica e riavvia il motore**, e lo studio fa quello che facevano le versioni precedenti: costruisce una copia con il LoRA fuso dentro e riavvia il motore su quella, che torna pronto in due o tre minuti. Le generazioni in corso si interrompono. **Prepara per il prossimo avvio** salva la scelta (e costruisce la copia) senza riavviare.
 
-- Il LoRA ha un rank oltre 64.
-- Il motore non sta usando il modello a precisione piena (BF16).
-- Il motore sta usando una copia fusa per una scelta precedente: il primo cambio lo riavvia, i successivi si applicano subito.
-- Il modello di composizione non si è caricato con il plugin. Lo studio se ne accorge, riavvia il motore senza, e se lo ricorda per quella versione del motore (`app/data/lora-runtime/refused.json`; cancella il file per riprovare, un aggiornamento del motore lo toglie da solo).
+- Composizione: il LoRA ha un rank oltre 64, oppure il motore non usa il modello a precisione piena (BF16). La copia del modello di composizione occupa circa 4 GB e richiede pochi secondi (`serve --target`).
+- Suono: il motore gira nella modalità a poca VRAM (`ACEMUSIC_LOW_VRAM=1`) o con il DiT compilato (`ACEMUSIC_COMPILE=1`), dove i pesi non si possono cambiare sul posto. La copia della cartella `dit` occupa circa 6 GB in `app/data/adapters` e richiedeva da 5 a 13 secondi sulla nostra macchina (`serve --dit`). Un LoRA sul DiT scelto così passa da solo al caricamento al volo al successivo avvio normale, e la sua copia viene cancellata.
+- Un modello non si è caricato con i plugin. Lo studio se ne accorge, riavvia il motore senza di loro e se lo ricorda per quella versione del motore (`app/data/lora-runtime/refused.json`; cancella il file per riprovare, un aggiornamento del motore lo toglie da solo).
 
-Lo studio tiene solo la copia in uso e cancella l'altra a ogni avvio. La fusione la fa lo studio stesso (`app/lora-merge.mjs`, solo Node) e dà gli stessi numeri, bit per bit, della formula di riferimento `W + B·A · alpha/rank · intensità` calcolata con PyTorch. Carica LoRA richiede il modello di composizione BF16 (`lm/model.safetensors`) e funziona quando è lo studio ad avviare il motore con la cartella standard dei modelli.
-
-### Un LoRA sul DiT (sperimentale)
-
-Il DiT è la parte del modello che trasforma in suono la composizione scritta dal modello di composizione. Lucere AFV1 Trainer può allenare un LoRA anche per lui (il training del DiT, segnato come sperimentale). Un file di questo tipo dichiara `target: dit` nei metadati e porta il nome dei tensori di `dit/weights.safetensors` che modifica (`<nome del tensore>.A` e `.B`); pesa circa 63 MB a rank 16 e non ha parola chiave.
-
-La finestra Carica LoRA mostra questi file in un secondo elenco, **LoRA sul DiT**, sotto quello del modello di composizione. Si importano, o si leggono dalla tua cartella, con gli stessi comandi.
-
-1. Scegli il file nell'elenco **LoRA sul DiT** e imposta l'intensità (1 è il LoRA così com'è stato allenato).
-2. Premi **Applica e riavvia il motore**. Lo studio costruisce una copia della cartella `dit` con il LoRA fuso dentro (circa 6 GB in `app/data/adapters`; da 5 a 13 secondi sulla nostra macchina) e riavvia il motore su quella (`serve --dit`). **Prepara per il prossimo avvio** costruisce la copia senza riavviare.
-3. Per tornare indietro scegli **DiT originale** e applica: la copia viene cancellata al riavvio.
-
-Il motore non ha modo di caricare un LoRA sul DiT mentre è acceso, quindi un altro LoRA sul DiT, o un'altra intensità, vuol dire sempre una nuova copia e un riavvio; fino a quel riavvio resta sul disco anche la copia precedente, perché il motore acceso la sta leggendo. I due tipi di LoRA sono indipendenti: un LoRA sul modello di composizione può essere in uso, ed essere cambiato subito, mentre il motore gira su un DiT con un LoRA.
-
-Che cosa è stato controllato, sull'unica macchina di prova: il file fuso è, bit per bit, quello che dà la formula di riferimento con PyTorch (i 151 tensori del LoRA cambiati, gli altri 852 intatti); il motore è partito sulla copia; la stessa richiesta con lo stesso seme ha dato la stessa composizione con un suono diverso, lo stesso audio quando è stata ripetuta, ed esattamente l'audio originale dopo il ritorno al DiT originale. Quanto si sente dipende dal LoRA: nelle prove del trainer l'effetto di un LoRA sul DiT è stato piccolo.
+Lo studio tiene solo le copie in uso e cancella le altre a ogni avvio. La fusione la fa lo studio stesso (`app/lora-merge.mjs`, solo Node) e dà gli stessi numeri, bit per bit, della formula di riferimento calcolata con PyTorch. I LoRA richiedono il modello BF16 e funzionano quando è lo studio ad avviare il motore con la cartella standard dei modelli.
 
 ## API locale
 
@@ -141,7 +132,7 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /api/sessions/{id}/song` | Modifica di titolo e voto |
 | `POST /api/sessions/{id}/retake` | Un nuovo brano che conserva l'inizio fino a `seconds` |
 | `GET /studio/workspace` | Progetti, preset e progetto di ogni brano |
-| `GET /studio/adapters` | I LoRA (ognuno con il suo `kind`, `lm` o `dit`), quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, `live`: se una scelta viene applicata subito, e `dit`: il LoRA sul DiT in uso e quello per il prossimo avvio |
+| `GET /studio/adapters` | I LoRA (ognuno con il suo `kind`, `lm` o `dit`), quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, `live`: se una scelta viene applicata subito, `dit`: il LoRA sul DiT in uso e quello per il prossimo avvio, `ditLive`: se un LoRA sul DiT viene applicato subito, `ditRuntime`: se il motore cambia il DiT mentre è acceso (nessuna copia), `ditProblem`: perché il LoRA sul DiT scelto non suona. Un LoRA letto dalla cartella delle run del trainer ha anche `epoch`, `tokenizer`, `held` (errore di controllo) e `best` |
 | `POST /studio/adapters` | Importa, scegli, cartella dei LoRA, riavvia, parola chiave, LoRA sul DiT (intestazione `X-Studio: adapters`) |
 | `POST /studio/engine?unload` | Spegne il motore e libera la memoria della scheda video (intestazione `X-Studio: engine`); risponde come `/studio/status`, con `readiness: "unloaded"` |
 | `POST /studio/engine?reload` | Riaccende il motore (stessa intestazione); la risposta arriva subito, con `readiness: "warming"` |
@@ -229,9 +220,9 @@ curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"f
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:mia_run/lora-e10","scale":1}' http://127.0.0.1:8780/studio/adapters
 # spegni (off) o riaccendi (on) la parola chiave automatica del LoRA in uso, senza riavvio
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?trigger=off"
-# un LoRA sul DiT ("" è il DiT originale): la copia del DiT viene costruita subito, il motore la usa dopo un riavvio
-curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"mio_lora_dit","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
-curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?restart"
+# un LoRA sul DiT ("" è il DiT originale): in uso dalla canzone successiva quando la risposta ha "live": true;
+# altrimenti (modalità a poca VRAM) viene costruita una copia del DiT e il motore la usa dopo un riavvio
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:mia_run/mia_run_dit_lora-e04","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
 ```
 
 In PowerShell usa `curl.exe` e fai attenzione alle virgolette nei corpi JSON.
@@ -243,7 +234,7 @@ cd app
 node --test
 ```
 
-I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato e i nomi dei LoRA letti da una cartella, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg.
+I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg.
 
 ## Licenza e uso responsabile
 

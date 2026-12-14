@@ -55,7 +55,7 @@
         <button data-view="listen" aria-pressed="false" data-i18n="view.listen">Listening</button>
       </div>
       <button class="secondary" id="open-converter" data-i18n="convert.open">Convert audio</button>
-      <button class="secondary" id="load-lora" data-i18n="lora.open">Load LoRA</button>
+      <button class="secondary" id="load-lora">LoRA</button>
     </div>
     <div class="workspace">
       <section id="create" class="card composer" aria-labelledby="composer-title">
@@ -210,30 +210,53 @@
     </div>
   </main>
 
-  <dialog id="loader" class="studio-dialog" aria-labelledby="loader-title">
-    <div class="section-head"><h2 id="loader-title" data-i18n="loader.title">Load LoRA</h2><button class="quiet" id="loader-close" data-i18n="close">Close</button></div>
-    <p id="applied"></p>
-    <p id="lora-help" hidden></p>
-    <label class="field">LoRA<select id="choose-adapter"><option value="">Base model</option></select></label>
-    <label class="field" data-i18n="loader.strength">Strength <output id="scale-label">1.00</output><input type="range" id="strength" min="0.05" max="2" step="0.05" value="1"></label>
-    <label class="check" id="auto-trigger-row" hidden data-i18n="loader.auto-trigger"><input type="checkbox" id="auto-trigger" checked> Add the trigger word at the start of the description by itself</label>
-    <label class="field" data-i18n="loader.folder">Folder of your LoRAs<input id="lora-folder" maxlength="500" spellcheck="false" autocomplete="off"></label>
-    <div class="actions"><button class="secondary" id="save-folder" data-i18n="loader.folder.read">Read this folder</button></div>
-    <p data-i18n="loader.folder.about">Write the full path of a folder, for example the runs folder of Lucere AFV1 Trainer. The LoRAs in it and in its subfolders appear in the list above without being imported: the files stay where they are. Leave it empty and press the button to stop using it.</p>
-    <label class="field" data-i18n="loader.import">Import a LoRA file (.safetensors)<input type="file" id="upload-adapter" accept=".safetensors"></label>
-    <p data-i18n="loader.about">Accepts language-model LoRAs made with Lucere AFV1 Trainer (the same format as the community LoRAs for ACE Music V1 Flash). The engine loads the LoRA while it runs: Apply now puts it in use from the next song, with no restart and no copy of the model, and the same goes for a change of strength or a return to the base model. Where that is not possible (a LoRA above rank 64, or an engine that does not run the BF16 model), Apply builds a copy of the language model with the LoRA merged in (about 4 GB) and restarts the engine; the previous copy is deleted at the restart.</p>
-    <div class="actions"><button class="primary" id="apply-adapter">Apply and restart the engine</button> <button class="secondary" id="prepare-adapter" data-i18n="loader.prepare">Prepare for the next start</button></div>
-    <p id="loader-result" role="status"></p>
-    <div class="dialog-part">
-      <h3 data-i18n="dit.title">LoRA for the DiT (experimental)</h3>
-      <p id="dit-applied"></p>
-      <p id="dit-help" hidden></p>
-      <label class="field" data-i18n="dit.label">DiT LoRA<select id="choose-dit"><option value="">Original DiT</option></select></label>
-      <label class="field" data-i18n="loader.strength">Strength <output id="dit-scale-label">1.00</output><input type="range" id="dit-strength" min="0.05" max="2" step="0.05" value="1"></label>
-      <p data-i18n="dit.about">The DiT is the part of the model that turns the composition into sound. A LoRA for it is made with the DiT training of Lucere AFV1 Trainer, is imported or read from your folder with the controls above, and can be used together with a LoRA on the language model. The engine cannot load it while it runs: Apply builds a copy of the DiT with the LoRA merged in (about 6 GB) and restarts the engine on it. The copy is deleted when you go back to the original DiT. Strength 1 is the LoRA as it was trained.</p>
-      <div class="actions"><button class="primary" id="apply-dit">Apply and restart the engine</button> <button class="secondary" id="prepare-dit" data-i18n="loader.prepare">Prepare for the next start</button></div>
-      <p id="dit-result" role="status"></p>
+  <dialog id="loader" class="studio-dialog lora-dialog" aria-labelledby="loader-title">
+    <div class="section-head">
+      <div><h2 id="loader-title">LoRA</h2><p data-i18n="loader.lead">One for the composition and one for the sound: they can be used together.</p></div>
+      <button class="quiet" id="loader-close" data-i18n="close">Close</button>
     </div>
+
+    <section class="lora-card" aria-labelledby="lm-title">
+      <div class="lora-head"><h3 id="lm-title" data-i18n="loader.lm.title">Composition</h3><span class="lora-state" id="applied"></span></div>
+      <p class="lora-lead" data-i18n="loader.lm.lead">Changes what the model writes: melody, structure, style, voice. In Lucere AFV1 Trainer it is the training of the language model.</p>
+      <div class="lora-pick">
+        <label class="field" data-i18n="loader.run">Training<select id="choose-run"><option value="">None · base model</option></select></label>
+        <label class="field" data-i18n="loader.version">Version<select id="choose-adapter"><option value="">—</option></select></label>
+      </div>
+      <p class="lora-meta" id="lm-help" hidden></p>
+      <label class="field lora-strength"><span class="lora-strength-head"><span data-i18n="loader.strength">Strength</span> <output id="scale-label">—</output></span><input type="range" id="strength" min="0.05" max="2" step="0.05" value="1"><small data-i18n="loader.strength.hint">1 is the LoRA as it was trained. Above about 1.2 the sung lyrics start to get lost.</small></label>
+      <label class="check" id="auto-trigger-row" hidden><input type="checkbox" id="auto-trigger" checked> <span data-i18n="loader.auto-trigger">Add the trigger word at the start of the description by itself</span></label>
+      <div class="actions"><button class="primary" id="apply-adapter">Apply now</button><button class="secondary" id="prepare-adapter" data-i18n="loader.prepare">Prepare for the next start</button></div>
+      <p class="lora-result" id="loader-result" role="status"></p>
+    </section>
+
+    <section class="lora-card" aria-labelledby="dit-title">
+      <div class="lora-head"><h3 id="dit-title"><span data-i18n="loader.dit.title">Sound</span> <small data-i18n="loader.dit.tag">DiT · experimental</small></h3><span class="lora-state" id="dit-applied"></span></div>
+      <p class="lora-lead" data-i18n="loader.dit.lead">Changes how it sounds: timbre, instruments, the feel of the mix. In Lucere AFV1 Trainer it is the DiT training.</p>
+      <div class="lora-pick">
+        <label class="field" data-i18n="loader.run">Training<select id="choose-ditrun"><option value="">None · original DiT</option></select></label>
+        <label class="field" data-i18n="loader.version">Version<select id="choose-dit"><option value="">—</option></select></label>
+      </div>
+      <p class="lora-meta" id="dit-help" hidden></p>
+      <label class="field lora-strength"><span class="lora-strength-head"><span data-i18n="loader.strength">Strength</span> <output id="dit-scale-label">—</output></span><input type="range" id="dit-strength" min="0.05" max="2" step="0.05" value="1"><small data-i18n="loader.dit.hint">1 is the LoRA as it was trained.</small></label>
+      <div class="actions"><button class="primary" id="apply-dit">Apply now</button><button class="secondary" id="prepare-dit" data-i18n="loader.prepare">Prepare for the next start</button></div>
+      <p class="lora-result" id="dit-result" role="status"></p>
+    </section>
+
+    <details class="lora-more" id="lora-source">
+      <summary data-i18n="loader.source">Where the LoRAs come from</summary>
+      <label class="field" data-i18n="loader.folder">Folder of the trainings<input id="lora-folder" maxlength="500" spellcheck="false" autocomplete="off" placeholder="C:\AI\Lucere-AFV1-Trainer\data\runs"></label>
+      <div class="actions"><button class="secondary" id="save-folder" data-i18n="loader.folder.read">Read this folder</button></div>
+      <p data-i18n="loader.folder.about">Write here the full path of the data/runs folder of Lucere AFV1 Trainer: every training appears in the lists above with all the versions it has saved, also while the training is still running (open this window again to see the new ones). Any other folder of LoRA files works too, subfolders included. The files stay where they are. Leave it empty and press the button to stop using it.</p>
+      <label class="field" data-i18n="loader.import">Or import a LoRA file (.safetensors)<input type="file" id="upload-adapter" accept=".safetensors"></label>
+      <p class="lora-result" id="source-result" role="status"></p>
+    </details>
+    <details class="lora-more">
+      <summary data-i18n="loader.how">How it works</summary>
+      <p><b data-i18n="loader.how.version.title">Version.</b> <span data-i18n="loader.how.version">The trainer saves the LoRA several times during a training, once per epoch. “Best on held-out songs” is the version with the lowest error on the songs the trainer keeps aside: a good place to start, but your ear decides. The “held-out loss” number only compares versions of the same training.</span></p>
+      <p><b data-i18n="loader.how.live.title">No restart.</b> <span data-i18n="loader.how.live">Both kinds of LoRA made by Lucere AFV1 Trainer are loaded by the engine while it runs: Apply now counts from the next song, with no restart and no copy of the model on the disk. The same goes for a change of strength and for going back to the base model or to the original DiT.</span></p>
+      <p><b data-i18n="loader.how.restart.title">When a restart is needed.</b> <span data-i18n="loader.how.restart">What the engine cannot load while it runs (a language-model LoRA above rank 64, an engine that does not use the BF16 model, a DiT LoRA in the low-VRAM mode) is merged into a copy of the model, about 4 GB for the language model and about 6 GB for the DiT, which the engine reads at its start. The previous copy is deleted at the restart.</span></p>
+    </details>
   </dialog>
   <dialog id="converter" class="studio-dialog" aria-labelledby="converter-title">
     <div class="section-head"><h2 id="converter-title" data-i18n="convert.title">Convert audio</h2><button class="quiet" id="converter-close" data-i18n="close">Close</button></div>

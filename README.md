@@ -2,7 +2,7 @@
 
 *[Versione italiana](README.it.md)*
 
-A local studio for writing, listening to and exporting songs with [ACE Music](https://acemusic.ai/) V1 Flash, with a **Load LoRA** button for the LoRAs made with [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
+A local studio for writing, listening to and exporting songs with [ACE Music](https://acemusic.ai/) V1 Flash, with a **LoRA** button for the LoRAs made with [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
 The studio is a web page served from your own computer. It sends your requests to the official ACE Music engine through the engine's HTTP API, and adds what the engine does not have: projects, presets, bookmarks, A/B comparison, tagged exports, an audio converter and LoRA loading. The interface is in English, with Italian available from the menu at the top right.
 
@@ -12,7 +12,7 @@ This is an independent community project. It is not made or endorsed by the make
 
 - Windows 10/11, 64-bit
 - An NVIDIA graphics card. Developed and tested on Windows 11 with an RTX 4090 (24 GB) only. The installer downloads the full-precision (BF16) weights; on cards with less memory the engine may not fit
-- About 10 GB of disk space for the model weights, a few more for the engine's Python environment, and about 4 GB more only if a LoRA has to be merged into a copy of the model, or about 6 GB for a LoRA on the DiT (see [Load LoRA](#load-lora))
+- About 10 GB of disk space for the model weights, a few more for the engine's Python environment, and about 4 GB more only if a LoRA on the language model has to be merged into a copy of the model, or about 6 GB for a LoRA on the DiT (see [LoRA](#lora))
 - [Pinokio](https://pinokio.co/), or Node.js 22.13 or later. The studio itself needs no npm packages and no Python
 - Optional: FFmpeg on the `PATH`, to write artist, album and cover into exported MP3 and FLAC files and to [convert audio files](#convert-audio)
 
@@ -65,7 +65,7 @@ While the model is unloaded the state reads *Model unloaded · VRAM free* and Ge
 
 ## Convert audio
 
-**Convert audio**, next to Load LoRA, turns an audio file from your computer into another format: a FLAC into an MP3, for example.
+**Convert audio**, next to the LoRA button, turns an audio file from your computer into another format: a FLAC into an MP3, for example.
 
 1. Press **Convert audio** and choose the file (up to 2 GB; anything FFmpeg can read, the sound of a video included).
 2. Choose the format and, where there is a choice, the quality: MP3 (320, 256, 192 or 128 kbps), FLAC, WAV (24 or 16 bit), M4A with AAC (256, 192 or 128 kbps), OGG Vorbis (256, 192 or 128 kbps), Opus (192, 128 or 96 kbps).
@@ -73,56 +73,47 @@ While the model is unloaded the state reads *Model unloaded · VRAM free* and Ge
 
 The conversion is done on your computer by FFmpeg, which has to be on the `PATH` (or named by the `FREQUENZA_FFMPEG` variable); the window lists only the formats your FFmpeg can write. Nothing is sent anywhere and the engine is not involved, so it works while the engine is loading or off. Title, artist and album are kept; the cover picture is kept in MP3 and FLAC. The studio keeps the converted file in its data folder only until the next conversion, or for fifteen minutes, and converts one file at a time.
 
-## Load LoRA
+## LoRA
 
-The studio loads language-model LoRAs for ACE Music V1 Flash: the files made by [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), which use the layout of the community LoRAs (tensors `<layer>/<module>/A` and `/B`, `rank` and `alpha` in the metadata). A file is about 120 MB at rank 32. LoRAs for the DiT have a list of their own in the same window: see [A LoRA for the DiT](#a-lora-for-the-dit-experimental).
+The **LoRA** button opens a window with two cards, one for each kind of LoRA that [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) makes. The two can be used together, and both are applied while the engine runs.
 
-1. Press **Load LoRA**.
-2. Tell the studio where your LoRAs are, in one of two ways:
-   - **Folder of your LoRAs**: write the full path of a folder (for example the `data/runs` folder of Lucere AFV1 Trainer) and press **Read this folder**. Every LoRA in it and in its subfolders, up to three levels down, appears in the list marked *from your folder*. Nothing is copied: a LoRA you train tomorrow is there the next time you open the window.
-   - **Import a LoRA file**: choose a `.safetensors` file (up to 700 MB). It is copied into `app/data/adapters`.
-3. Choose a LoRA in the list. The window shows its rank and, when the file has one, the trigger word that calls up the style.
-4. Set the **strength**. 1 is the LoRA as it was trained. Higher values push the effect harder but the lyrics start to get lost; in our tests the words held up to about 1.2.
-5. Press **Apply now**. The LoRA is in use from the next song: the engine is not restarted and nothing is written next to the model. The same goes for a change of strength, another LoRA, or **Base model**.
+- **Composition**: LoRAs on the language model, which writes the song (melody, structure, style, voice). They use the layout of the community LoRAs for ACE Music V1 Flash (tensors `<layer>/<module>/A` and `/B`, `rank` and `alpha` in the metadata); a file is about 120 MB at rank 32.
+- **Sound · DiT · experimental**: LoRAs on the DiT, the part of the model that turns the composition into sound (timbre, instruments, the feel of the mix). Such a file says `target: dit` in its metadata and names the tensors of `dit/weights.safetensors` it changes (`<tensor name>.A` and `.B`); it is about 63 MB at rank 16 and has no trigger word.
 
-The studio refuses a change while a song is being made or is waiting in the queue: a song is three steps of the language model, and a change in between would mix two models in one song. Wait for it to finish and apply again.
+1. Press **LoRA**. The button says how many LoRAs are in use (*LoRA · 1 active*).
+2. The first time, open **Where the LoRAs come from** and tell the studio where your LoRAs are:
+   - **Folder of the trainings**: write the full path of the `data/runs` folder of Lucere AFV1 Trainer and press **Read this folder**. Every training appears in the lists with all the versions it has saved, also while it is still running (open the window again to see the new ones). Any other folder of LoRA files works too, up to three levels of subfolders. Nothing is copied.
+   - **Import a LoRA file**: choose a `.safetensors` file (up to 700 MB). It is copied into `app/data/adapters` and listed under *Imported into the studio*.
+3. In the card of the kind you want, choose the **Training** and then the **Version**. The trainer saves a LoRA once per epoch: the list shows the epoch of each file and marks *best on held-out songs*, the version with the lowest error on the songs the trainer keeps aside, which is the one proposed when you pick a training. It is a good place to start, but your ear decides. Small labels under the lists show the rank, the size, the trigger word, the audio tokenizer the trainer used and the *held-out loss*, which only compares versions of the same training.
+4. Set the **strength**. 1 is the LoRA as it was trained. On the composition, higher values push the effect harder but the lyrics start to get lost; in our tests the words held up to about 1.2.
+5. Press **Apply now**. The LoRA is in use from the next song: the engine is not restarted and nothing is written next to the model. The same goes for a change of strength, another version, **None · base model** or **None · original DiT**.
 
-**Automatic trigger word.** While a LoRA with a trigger word is in use, the studio puts the word at the start of every description (`word, description…`), also for requests sent through the API. It is not repeated when the description already starts with it, and an empty description stays empty. A line under the description field says which LoRA is in use. Untick **Add the trigger word … by itself** in the Load LoRA window to write it yourself: for the LoRA in use this takes effect at once, without a restart.
+The studio refuses a change while a song is being made or is waiting in the queue: a song is made in several steps, and a change in between would mix two models in one song. Wait for it to finish and apply again.
+
+**Automatic trigger word.** While a composition LoRA with a trigger word is in use, the studio puts the word at the start of every description (`word, description…`), also for requests sent through the API. It is not repeated when the description already starts with it, and an empty description stays empty. A line under the description field says which LoRAs are in use. Untick **Add the trigger word … by itself** in the Composition card to write it yourself: for the LoRA in use this takes effect at once, without a restart.
 
 ### How it works
 
-The engine's language model runs on [vLLM](https://github.com/vllm-project/vllm), which can add a LoRA to each request, but the engine has no option to switch that on. The studio does it from outside, without changing any file of the engine:
+The engine has no option for LoRAs. The studio adds them from outside, without changing any file of the engine or of the model:
 
-- At start it builds a small Python environment in `app/data/lora-runtime/python` that points to the engine's own environment and adds one vLLM plugin (`app/lora-runtime/frequenza_lora.py`). It takes a few seconds, once per engine version.
-- It starts the engine with `serve --ar-python <that environment>`. The plugin turns on vLLM's LoRA support and gives every request the LoRA named in `app/data/lora-runtime/state.json`, which **Apply now** rewrites.
-- The LoRA is converted once into the layout vLLM reads and kept in `app/data/lora-runtime/cache` (about the size of the LoRA; only the one in use is kept).
+- At start it builds a small Python environment in `app/data/lora-runtime/python` that points to the engine's own environment and adds two plugins from `app/lora-runtime`. It takes a few seconds, once per engine version. It then starts the engine with `serve --ar-python <that environment> --audio-python <that environment>`.
+- **Composition.** The engine's language model runs on [vLLM](https://github.com/vllm-project/vllm), which can add a LoRA to each request. The vLLM plugin (`frequenza_lora.py`) turns that support on and gives every request the LoRA named in `app/data/lora-runtime/state.json`, which **Apply now** rewrites. The LoRA is converted once into the layout vLLM reads and kept in `app/data/lora-runtime/cache` (only the one in use).
+- **Sound.** The DiT runs in the engine's audio worker. There the second plugin (`frequenza_dit_lora.py`) reads `app/data/lora-runtime/dit-state.json` before each piece of audio is made and sets each weight the LoRA touches to `W + B·A · alpha/rank · strength`, always starting again from the original weight read from `dit/weights.safetensors`. Another LoRA or strength never builds on the previous one, and going back to the original DiT gives the original weights exactly. Changing a DiT LoRA takes a few seconds, at the start of the next song.
 
-What to expect, measured on the one machine this was tested on (Windows 11, RTX 4090): the result matches the merged copy within rounding, the same seed with the same LoRA gives the same song again, and a song with a LoRA takes a little longer than one without (a 45-second song took 17 to 18 seconds on the base model and 21 to 25 with a LoRA). With run-time loading switched on, the base model rounds its numbers slightly differently too, so a seed you noted with an earlier version of the studio may now give a different song.
+What to expect, measured on the one machine this was tested on (Windows 11, RTX 4090):
+
+- Composition: the result matches the merged copy within rounding, the same seed with the same LoRA gives the same song again, and a song with a LoRA takes a little longer than one without (a 45-second song took 17 to 18 seconds on the base model and 21 to 25 with a LoRA). With run-time loading switched on, the base model rounds its numbers slightly differently too, so a seed you noted with an earlier version of the studio may now give a different song.
+- Sound: in a check on the processor the weights in memory were, bit for bit, those of a copy of the DiT with the LoRA merged in, and back to the original ones after removing it. On the graphics card, the same 30-second song with the same seed, made three times (original DiT, DiT LoRA applied at once, original DiT again), gave the same composition with a different sound the second time, and the first and the third audio files identical sample for sample. Each song took 8 to 10 seconds with or without the LoRA. How much you hear depends on the LoRA: in the trainer's own tests the effect of a DiT LoRA was small.
 
 ### When a copy of the model is still made
 
-In these cases the button reads **Apply and restart the engine**, and the studio does what earlier versions always did: it builds a copy of the language model with the LoRA merged in (about 4 GB, a few seconds) and restarts the engine on it (`serve --target`), which is ready again in two to three minutes (a start on a merged copy took about two and a half minutes on our machine, against about one on the base model). Generations in progress stop. **Prepare for the next start** saves the choice without restarting.
+In these cases the button reads **Apply and restart the engine**, and the studio does what earlier versions did: it builds a copy with the LoRA merged in and restarts the engine on it, which is ready again in two to three minutes. Generations in progress stop. **Prepare for the next start** saves the choice (and builds the copy) without restarting.
 
-- The LoRA has a rank above 64.
-- The engine is not running the full-precision (BF16) model.
-- The engine is running on a merged copy from an earlier choice: the first change restarts it, the following ones are applied at once.
-- The language model did not load with the plugin. The studio notices, starts the engine again without it, and remembers this for that engine version (`app/data/lora-runtime/refused.json`; delete the file to try again, an engine update lifts it by itself).
+- Composition: the LoRA has a rank above 64, or the engine is not running the full-precision (BF16) model. The copy of the language model is about 4 GB and takes a few seconds (`serve --target`).
+- Sound: the engine runs in its low-VRAM mode (`ACEMUSIC_LOW_VRAM=1`) or with a compiled DiT (`ACEMUSIC_COMPILE=1`), where the weights cannot be changed in place. The copy of the `dit` folder is about 6 GB in `app/data/adapters` and took 5 to 13 seconds on our machine (`serve --dit`). A DiT LoRA chosen this way moves to run-time loading by itself at the next normal start, and its copy is deleted.
+- A model did not load with the plugins. The studio notices, starts the engine again without them, and remembers this for that engine version (`app/data/lora-runtime/refused.json`; delete the file to try again, an engine update lifts it by itself).
 
-The studio keeps only the copy in use and deletes the other at each start. The merge is done by the studio itself (`app/lora-merge.mjs`, plain Node) and gives the same numbers, bit for bit, as the reference formula `W + B·A · alpha/rank · strength` computed with PyTorch. Load LoRA needs the BF16 language model (`lm/model.safetensors`) and works when the studio starts the engine itself with the standard model folder.
-
-### A LoRA for the DiT (experimental)
-
-The DiT is the part of the model that turns the composition written by the language model into sound. Lucere AFV1 Trainer can train a LoRA for it too (its DiT training, marked experimental). Such a file says `target: dit` in its metadata and names the tensors of `dit/weights.safetensors` it changes (`<tensor name>.A` and `.B`); it is about 63 MB at rank 16 and has no trigger word.
-
-The Load LoRA window shows these files in a second list, **LoRA for the DiT**, below the one for the language model. They are imported, or read from your folder, with the same controls.
-
-1. Choose the file in the **DiT LoRA** list and set the strength (1 is the LoRA as it was trained).
-2. Press **Apply and restart the engine**. The studio builds a copy of the `dit` folder with the LoRA merged in (about 6 GB in `app/data/adapters`; 5 to 13 seconds on our machine) and restarts the engine on it (`serve --dit`). **Prepare for the next start** builds the copy without restarting.
-3. To go back, choose **Original DiT** and apply: the copy is deleted at the restart.
-
-The engine has no way to load a DiT LoRA while it runs, so another DiT LoRA, or another strength, is always a new copy and a restart; until that restart the previous copy stays on disk too, because the running engine reads it. The two kinds of LoRA are independent: a LoRA on the language model can be in use, and be changed at once, while the engine runs on a DiT with a LoRA.
-
-What was checked, on the one test machine: the merged file is, bit for bit, what the reference formula gives with PyTorch (the 151 tensors of the LoRA changed, the other 852 untouched); the engine started on the copy; the same request with the same seed gave the same composition with a different sound, the same audio again when repeated, and exactly the original audio after going back to the original DiT. How much you hear depends on the LoRA: in the trainer's own tests the effect of a DiT LoRA was small.
+The studio keeps only the copies in use and deletes the others at each start. The merge is done by the studio itself (`app/lora-merge.mjs`, plain Node) and gives the same numbers, bit for bit, as the reference formula computed with PyTorch. LoRAs need the BF16 model and work when the studio starts the engine itself with the standard model folder.
 
 ## Local API
 
@@ -141,7 +132,7 @@ The server listens on the loopback address only. It forwards generation, history
 | `POST /api/sessions/{id}/song` | Change title and rating |
 | `POST /api/sessions/{id}/retake` | A new song that keeps the start up to `seconds` |
 | `GET /studio/workspace` | Projects, presets and the project of each song |
-| `GET /studio/adapters` | The LoRAs (each with its `kind`, `lm` or `dit`), the one in use, the one chosen for the next start, the LoRA folder, `live`: whether a choice is applied at once, and `dit`: the DiT LoRA in use and the one for the next start |
+| `GET /studio/adapters` | The LoRAs (each with its `kind`, `lm` or `dit`), the one in use, the one chosen for the next start, the LoRA folder, `live`: whether a choice is applied at once, `dit`: the DiT LoRA in use and the one for the next start, `ditLive`: whether a DiT LoRA is applied at once, `ditRuntime`: whether the engine changes the DiT while it runs (no copy), `ditProblem`: why the chosen DiT LoRA is not playing. A LoRA read from the trainer's runs folder also has its `epoch`, `tokenizer`, `held` (held-out loss) and `best` |
 | `POST /studio/adapters` | Import, choose, LoRA folder, restart, trigger word, DiT LoRA (header `X-Studio: adapters`) |
 | `POST /studio/engine?unload` | Stops the engine and frees the graphics memory (header `X-Studio: engine`); answers like `/studio/status`, with `readiness: "unloaded"` |
 | `POST /studio/engine?reload` | Starts the engine again (same header); the answer comes at once, with `readiness: "warming"` |
@@ -229,9 +220,9 @@ curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"f
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:my_run/lora-e10","scale":1}' http://127.0.0.1:8780/studio/adapters
 # switch the automatic trigger word of the LoRA in use off (or on), without a restart
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?trigger=off"
-# a LoRA for the DiT ("" is the original DiT): the copy of the DiT is built now, the engine uses it after a restart
-curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"my_dit_lora","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
-curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?restart"
+# a LoRA for the DiT ("" is the original DiT): in use from the next song when the answer has "live": true;
+# otherwise (low-VRAM mode) a copy of the DiT is built and the engine uses it after a restart
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:my_run/my_run_dit_lora-e04","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
 ```
 
 In PowerShell use `curl.exe` and mind the quoting of JSON bodies.
@@ -243,7 +234,7 @@ cd app
 node --test
 ```
 
-The tests cover the LoRA merge (language model and DiT) on a small made-up model and the names of the LoRAs read from a folder, and check that every text exists in both languages. They do not start the engine and do not run FFmpeg.
+The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They do not start the engine and do not run FFmpeg.
 
 ## Licence and responsible use
 

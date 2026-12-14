@@ -42,14 +42,14 @@ const staticFiles = new Map([
 let engine = { managed: !values['ace-url'], detail: note('engine.preparing') };
 let engineStart;
 
-// LoRAs are loaded by the engine while it runs (lora-runtime.mjs). If the language model does not load that
-// way, the engine is started once more the plain way and LoRAs are merged into a copy of the model, as before.
+// LoRAs are loaded by the engine while it runs (lora-runtime.mjs). If a model does not load that way, the
+// engine is started once more the plain way and LoRAs are merged into a copy of the model, as before.
 let runtimeLora = true, runtimeFailed = false;
 function withoutRuntime() {
   if (!runtimeLora) return;
   runtimeLora = false;
   runtimeFailed = true;
-  console.error('The language model did not load with run-time LoRA loading: starting the engine again without it.');
+  console.error('A model did not load with run-time LoRA loading: starting the engine again without it.');
   restartEngine().catch(error => console.error(error.message));
 }
 function launchEngine() {
@@ -60,7 +60,7 @@ function launchEngine() {
   });
 }
 
-// Stop the managed engine and start it again with the LoRA chosen in Load LoRA (the engine reads its weights once, at start).
+// Stop the managed engine and start it again with the LoRAs chosen in the LoRA window (for what it reads only at its start).
 async function restartEngine() {
   await engineStart;
   if (!engine.managed || values.models || process.env.ACEMUSIC_MODELS) throw fail('engine.unmanaged', 409);

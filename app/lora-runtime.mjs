@@ -4,6 +4,10 @@
 // for it, so the studio hands it (serve --ar-python) a small Python environment layered on the engine's own:
 // the same packages, plus the vLLM plugin in lora-runtime/. The plugin reads the LoRA to use from a state
 // file, which setLora() rewrites: the next song uses it, with no restart. Nothing in the engine's files changes.
+//
+// The DiT runs in another Python worker of the engine, started in the same layered environment
+// (serve --audio-python): there lora-runtime/frequenza_dit_lora.py, imported by the environment's .pth file,
+// changes the DiT's weights in memory to follow a second state file, which setDitLora() rewrites.
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -17,6 +21,7 @@ const plugin = join(appDir, 'lora-runtime');
 const work = join(appDir, 'data', 'lora-runtime');
 const layer = join(work, 'python');
 const state = join(work, 'state.json');
+const ditState = join(work, 'dit-state.json');
 const cache = join(work, 'cache');
 const refused = join(work, 'refused.json');
 // The largest rank the plugin prepares vLLM for (MAX_RANK in lora-runtime/frequenza_lora.py).
@@ -61,14 +66,14 @@ export async function prepareRuntime() {
     if (!home) throw new Error('the engine\'s Python environment was not recognised');
     const site = await sitePackages(venv);
     const python = windows ? join(layer, 'Scripts', 'python.exe') : join(layer, 'bin', 'python');
-    signature = JSON.stringify({ venv, home, site, plugin, layout: 1 });
-    // With this very engine environment the language model did not load with the plugin: do not try again.
+    signature = JSON.stringify({ venv, home, site, plugin, layout: 2 });
+    // With this very engine environment a model did not load with the plugins: do not try again.
     if (await text(refused) === signature) {
-      console.warn('Run-time LoRA loading is off: with this engine version the language model did not load with it. '
+      console.warn('Run-time LoRA loading is off: with this engine version a model did not load with it. '
         + 'LoRAs are merged into a copy of the model. To try again, delete ' + refused);
       return null;
     }
-    const works = () => run(python, ['-c', 'import frequenza_lora'], { windowsHide: true, timeout: 120000 }).then(() => true, () => false);
+    const works = () => run(python, ['-c', 'import frequenza_lora, frequenza_dit_lora'], { windowsHide: true, timeout: 120000 }).then(() => true, () => false);
     if (await text(join(layer, 'frequenza.json')) !== signature || !(await works())) {
       await rm(layer, { recursive: true, force: true });
       await mkdir(work, { recursive: true });
@@ -76,8 +81,9 @@ export async function prepareRuntime() {
       await run(base, ['-I', '-m', 'venv', '--without-pip', layer], { windowsHide: true, timeout: 120000 });
       // JSON strings are valid Python strings: the two folders join the new environment's import path.
       await writeFile(join(await sitePackages(layer), 'frequenza.pth'),
-        'import site; site.addsitedir(' + JSON.stringify(site) + '); site.addsitedir(' + JSON.stringify(plugin) + ')\n');
-      await run(python, ['-c', 'import frequenza_lora, importlib.metadata as m\n'
+        'import site; site.addsitedir(' + JSON.stringify(site) + '); site.addsitedir(' + JSON.stringify(plugin) + ')\n'
+        + 'import frequenza_dit_lora\n');
+      await run(python, ['-c', 'import frequenza_lora, frequenza_dit_lora, importlib.metadata as m\n'
         + 'assert any(e.name == "frequenza_lora" for e in m.entry_points(group="vllm.general_plugins"))'],
       { windowsHide: true, timeout: 120000 });
       await writeFile(join(layer, 'frequenza.json'), signature);
@@ -85,14 +91,15 @@ export async function prepareRuntime() {
     await mkdir(cache, { recursive: true });
     await rm(state + '.active', { force: true });
     await rm(state + '.error', { force: true });
-    return { python, state, cache };
+    for (const mark of ['.active', '.error', '.applied']) await rm(ditState + mark, { force: true });
+    return { python, state, cache, ditState };
   } catch (error) {
     console.warn('LoRAs cannot be loaded while the engine runs; they will be merged into a copy of the model: ' + error.message);
     return null;
   }
 }
 
-// The plugin kept the language model from loading and the engine then started without it: remember that for
+// A plugin kept a model from loading and the engine then started without them: remember that for
 // this engine environment, so later starts go straight to the merged copy. An engine update lifts it.
 export async function refuseRuntime() {
   if (signature) await writeFile(refused, signature).catch(() => {});
@@ -103,6 +110,20 @@ export async function setLora(file, strength) {
   await mkdir(work, { recursive: true });
   await writeFile(state + '.tmp', JSON.stringify(file ? { file, strength } : {}));
   await rename(state + '.tmp', state);
+}
+
+// The LoRA on the DiT the next songs use: a .safetensors made by the trainer's DiT training and its strength, or
+// nothing for the original DiT. The audio worker reads it before each window of audio.
+export async function setDitLora(file, strength) {
+  await mkdir(work, { recursive: true });
+  await writeFile(ditState + '.tmp', JSON.stringify(file ? { file, strength } : {}));
+  await rename(ditState + '.tmp', ditState);
+}
+
+// Whether the DiT was loaded with its plugin in place, and the plugin's complaint about the current choice, if any
+// (the original DiT then plays).
+export async function ditStatus() {
+  return { active: (await made(ditState + '.active')) > 0, error: (await text(ditState + '.error')).slice(0, 300) };
 }
 
 // Whether the engine is running with the plugin (prepareRuntime clears the mark before each start), and the

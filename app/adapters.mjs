@@ -1,18 +1,20 @@
-// Load LoRA: LoRAs for ACE Music V1 Flash as made by Lucere AFV1 Trainer.
+// The LoRA window: LoRAs for ACE Music V1 Flash as made by Lucere AFV1 Trainer.
 // Language-model LoRAs (the layout of the community LoRAs): tensors "<layer>/<module>/A|B", metadata rank, alpha
 // and optionally trigger.
 // The engine loads the chosen LoRA while it runs (lora-runtime.mjs): the next song uses it, with no restart.
 // Where that is not possible the studio builds, as it always did, a copy of the language model with the LoRA
 // merged in and starts the engine on that copy (serve --target).
 // DiT LoRAs (metadata target: dit, tensors "<tensor of dit/weights.safetensors>.A|.B") are a second, separate
-// choice: the engine has no way to load one while it runs, so the studio builds a copy of the dit folder with the
-// LoRA merged in and starts the engine on it (serve --dit). The two kinds can be used together.
-// LoRAs come from the studio's own folder (imported files) and from a folder of the user's, read in place.
+// choice: the engine's audio worker applies the chosen one to the DiT in memory while it runs (lora-runtime.mjs).
+// Where that is not possible the studio builds a copy of the dit folder with the LoRA merged in and starts the
+// engine on it (serve --dit). The two kinds can be used together.
+// LoRAs come from the studio's own folder (imported files) and from a folder of the user's, read in place: for
+// the trainer's runs folder the studio also reads what the trainer wrote about each saved file.
 import { readdir, mkdir, writeFile, rename, stat, open, rm, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { appDir, modelsFolder } from './engine.mjs';
 import { mergeLora } from './lora-merge.mjs';
-import { prepareRuntime, setLora, runtimeStatus, maxRank } from './lora-runtime.mjs';
+import { prepareRuntime, setLora, runtimeStatus, maxRank, setDitLora, ditStatus } from './lora-runtime.mjs';
 import { fail } from './messages.mjs';
 
 const root = join(appDir, 'data', 'adapters');
@@ -63,12 +65,17 @@ async function selection() {
   return null;
 }
 
-// The DiT with a LoRA merged in, chosen for the next start, if its copy is really there.
+// The DiT LoRA chosen for the next start: one the audio worker applies while the engine runs (runtime: only its
+// file is needed) or a copy of the DiT with the LoRA merged in (slot), if that copy is really there.
 async function ditSelection() {
   try {
     const saved = JSON.parse(await readFile(ditConfig, 'utf8'));
-    if (!(await loraFile(saved.name)) || !(saved.scale > 0 && saved.scale <= 2) || !['a', 'b'].includes(saved.slot)) return null;
-    if ((await stat(join(ditDir(saved.slot), 'weights.safetensors'))).isFile()) return { name: saved.name, scale: saved.scale, slot: saved.slot };
+    const file = await loraFile(saved.name);
+    if (!file || !(saved.scale > 0 && saved.scale <= 2)) return null;
+    if (saved.runtime) return (await stat(file)).isFile() ? { name: saved.name, scale: saved.scale, runtime: true } : null;
+    if (['a', 'b'].includes(saved.slot) && (await stat(join(ditDir(saved.slot), 'weights.safetensors'))).isFile()) {
+      return { name: saved.name, scale: saved.scale, slot: saved.slot };
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn(error.message);
   }
@@ -76,7 +83,7 @@ async function ditSelection() {
 }
 
 let current = null;   // what the running engine is using
-let ditCurrent = null;   // the DiT LoRA the running engine was started on
+let ditCurrent = null;   // the DiT LoRA the running engine is using
 let runtime = null;   // what the running engine was given to load LoRAs while it runs, or null: then they are merged
 let busy = false;
 
@@ -85,6 +92,24 @@ async function live(info) {
   if (!runtime || current?.slot) return false;
   if (info?.flash_precision && info.flash_precision !== 'BF16') return false;
   return (await runtimeStatus()).active;
+}
+
+// The audio worker's plugin is not used in the engine's low-VRAM mode nor with a compiled DiT (it switches itself
+// off there): the DiT LoRA is then merged into a copy, as before.
+const ditRuntime = () => Boolean(runtime) && process.env.ACEMUSIC_LOW_VRAM !== '1' && process.env.ACEMUSIC_COMPILE !== '1';
+// The DiT LoRA can be changed at once when the audio worker runs with its plugin and not on a merged copy.
+async function ditLive() {
+  if (!ditRuntime() || ditCurrent?.slot) return false;
+  return (await ditStatus()).active;
+}
+async function saveDit(next) {
+  await writeFile(ditConfig + '.tmp', JSON.stringify(next || {}));
+  await rename(ditConfig + '.tmp', ditConfig);
+}
+// The copy of the DiT with the LoRA merged in, for an engine that cannot change the DiT while it runs.
+async function mergeDit(name, file, scale, slot, options) {
+  const result = await mergeLora({ baseDir: join(modelsFolder(options), 'dit'), file: 'weights.safetensors', loraFile: file, dest: ditDir(slot), strength: scale });
+  console.log('DiT LoRA ' + name + ' × ' + scale + ': ' + result.matrices + ' matrices merged in ' + result.seconds.toFixed(1) + ' s');
 }
 
 // The copy of the language model with the LoRA merged in, for what the engine cannot load while it runs.
@@ -98,6 +123,37 @@ export function withTrigger(caption) {
   const trigger = current?.trigger;
   if (!trigger || current.auto === false || typeof caption !== 'string' || !caption.trim()) return caption;
   return caption.trimStart().toLowerCase().startsWith(trigger.toLowerCase()) ? caption : trigger + ', ' + caption.trimStart();
+}
+
+// What Lucere AFV1 Trainer writes in a LoRA about its training: the epoch it was saved at and the audio tokenizer.
+function trained(meta) {
+  const out = {}, epoch = Number(meta.epoch);
+  if (meta.epoch !== undefined && Number.isFinite(epoch) && epoch > 0) out.epoch = Math.round(epoch * 100) / 100;
+  if (typeof meta.tokenizer === 'string' && meta.tokenizer) out.tokenizer = meta.tokenizer.slice(0, 40);
+  return out;
+}
+
+// The trainer's diary of a training (progress.jsonl, next to the LoRAs): for each saved file the loss measured on
+// the songs kept aside, and which file has the lowest one. file name -> { held, best }.
+const diaries = new Map();   // folder -> what its diary said, while size and date stay the same
+export async function diary(dir) {
+  const file = join(dir, 'progress.jsonl');
+  const info = await stat(file).catch(() => null);
+  if (!info || !info.isFile() || info.size > 20_000_000) return {};
+  const seen = diaries.get(dir);
+  if (seen && seen.size === info.size && seen.time === info.mtimeMs) return seen.notes;
+  const held = new Map(), notes = {};
+  for (const line of (await readFile(file, 'utf8').catch(() => '')).split('\n')) {
+    if (!line.includes('"val"') && !line.includes('"saved"')) continue;
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.t === 'val' && Number.isFinite(event.held)) held.set(event.step, event.held);
+    if (event?.t === 'saved' && typeof event.file === 'string' && held.has(event.step)) notes[event.file] = { held: held.get(event.step) };
+  }
+  const best = Object.keys(notes).sort((a, b) => notes[a].held - notes[b].held)[0];
+  if (best && Object.keys(notes).length > 1) notes[best].best = true;
+  diaries.set(dir, { size: info.size, time: info.mtimeMs, notes });
+  return notes;
 }
 
 // Only the header is read: a LoRA is about 120 MB at rank 32.
@@ -119,7 +175,8 @@ function describe(length, json, size) {
     kind,
     rank: Number(meta.rank),
     trigger: kind === 'dit' ? '' : String(meta.trigger || '').replace(/[,\s]+$/, '').slice(0, 40),
-    mb: Math.round(size / 1e6)
+    mb: Math.round(size / 1e6),
+    ...trained(meta)
   };
 }
 
@@ -156,8 +213,7 @@ async function describeFile(file) {
 const usesStandardModel = options => !(options.models || options['ace-url'] || process.env.ACEMUSIC_MODELS || process.env.FREQUENZA_ACE_URL);
 
 // Called before every engine start: hands the engine what it needs to load LoRAs while it runs and tells the
-// plugin the saved choice, or adds --target for a merged copy; adds --dit for a DiT with a LoRA merged in;
-// removes the copies that are not used.
+// two plugins the saved choices, or adds --target and --dit for merged copies; removes the copies that are not used.
 export async function adapterOptions(options, allowRuntime = true) {
   current = runtime = ditCurrent = null;
   if (!usesStandardModel(options)) return options;
@@ -165,7 +221,6 @@ export async function adapterOptions(options, allowRuntime = true) {
   for (const slot of ['a', 'b']) {
     if (ditCurrent?.slot !== slot) await rm(ditDir(slot), { recursive: true, force: true }).catch(() => {});
   }
-  if (ditCurrent) options = { ...options, dit: ditDir(ditCurrent.slot) };
   current = await selection();
   runtime = allowRuntime ? await prepareRuntime() : null;
   const file = current && await loraFile(current.name);
@@ -181,19 +236,37 @@ export async function adapterOptions(options, allowRuntime = true) {
   for (const slot of ['a', 'b']) {
     if (current?.slot !== slot) await rm(slotDir(slot), { recursive: true, force: true }).catch(() => {});
   }
+  if (ditCurrent?.slot && ditRuntime()) {
+    // A choice saved when the DiT LoRA had to be merged: from now on the audio worker applies it, and the 6 GB copy goes.
+    ditCurrent = { name: ditCurrent.name, scale: ditCurrent.scale, runtime: true };
+    await saveDit(ditCurrent).catch(() => {});
+    for (const slot of ['a', 'b']) await rm(ditDir(slot), { recursive: true, force: true }).catch(() => {});
+  }
+  if (ditCurrent?.runtime && !ditRuntime()) {
+    // This start cannot change the DiT while running: use a merged copy. The saved choice stays as it is.
+    const { name, scale } = ditCurrent;
+    ditCurrent = await mergeDit(name, await loraFile(name), scale, 'a', options).then(() => ({ name, scale, slot: 'a' }), error => {
+      console.error(error.message);
+      return null;
+    });
+  }
   if (runtime) {
     await setLora(current?.runtime ? file : null, current?.scale);
+    await setDitLora(ditCurrent?.runtime ? await loraFile(ditCurrent.name) : null, ditCurrent?.scale);
     options = { ...options, lora: runtime };
   }
+  if (ditCurrent?.slot) options = { ...options, dit: ditDir(ditCurrent.slot) };
   return current?.slot ? { ...options, target: slotDir(current.slot) } : options;
 }
 
-// The LoRAs found in the user's folder and up to three levels below it: name -> rank, trigger word, size.
+// The LoRAs found in the user's folder and up to three levels below it: name -> rank, trigger word, size, and
+// what the trainer noted about the file, where the folder is one of its trainings.
 const scanned = new Map();   // file -> what its header said, while size and date stay the same
 async function folderLoras() {
   const folder = await loraFolder(), found = {};
   const walk = async (dir, prefix, depth) => {
     const items = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const notes = items.some(item => item.name === 'progress.jsonl') ? await diary(dir) : {};
     for (const item of items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) {
       if (Object.keys(found).length >= 500) return;
       if (item.isDirectory()) {
@@ -208,7 +281,7 @@ async function folderLoras() {
       const seen = scanned.get(file);
       const lora = seen?.size === info.size && seen.time === info.mtimeMs ? seen.lora : await describeFile(file).catch(() => null);
       scanned.set(file, { size: info.size, time: info.mtimeMs, lora });
-      if (lora) found[name] = lora;
+      if (lora) found[name] = { ...lora, ...notes[item.name] };
     }
   };
   if (folder) await walk(folder, '', 0);
@@ -230,11 +303,14 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
       if (info) loras[name] = info;
     }
     Object.assign(loras, await folderLoras());
-    // live: a LoRA of rank up to maxRank, and the base model, are applied at once, with no restart.
+    // live: a LoRA of rank up to maxRank, and the base model, are applied at once, with no restart. ditLive: the
+    // same for a DiT LoRA and the original DiT; ditRuntime: the audio worker applies DiT LoRAs, no copy is built;
+    // ditProblem: why the chosen DiT LoRA is not playing.
     return reply(res, 200, {
       loras, current, next: await selection(), dit: { current: ditCurrent, next: await ditSelection() },
       busy, available: usesStandardModel(options),
-      live: await live(await engineInfo()), maxRank, problem: runtime ? (await runtimeStatus()).error : '', folder: await loraFolder()
+      live: await live(await engineInfo()), maxRank, problem: runtime ? (await runtimeStatus()).error : '', folder: await loraFolder(),
+      ditLive: await ditLive(), ditRuntime: ditRuntime(), ditProblem: ditRuntime() && ditCurrent?.runtime ? (await ditStatus()).error : ''
     });
   }
   if (req.method !== 'POST' || req.headers['x-studio'] !== 'adapters') throw fail('request.forbidden', 403);
@@ -275,27 +351,38 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
       return reply(res, 200, { restarting: true });
     }
     if (url.searchParams.has('dit')) {
-      // The DiT LoRA for the next start ("" is the original DiT): the copy is built now, the engine reads it at its start.
+      // The DiT LoRA ("" is the original DiT). With the plugin the audio worker takes it from the next song on;
+      // otherwise a copy of the DiT is built now and the engine reads it at its next start.
       const { name, scale } = await readJson(req);
-      let next = null;
+      let next = null, applied = false, file = null;
       if (name !== '') {
-        const file = await loraFile(name);
+        file = await loraFile(name);
         if (!file || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw fail('lora.choice');
         const lora = await describeFile(file).catch(error => { throw error.key ? error : fail('lora.missing', 404); });
         if (lora?.kind !== 'dit') throw fail('lora.kind');
+      }
+      if (ditRuntime()) {
+        next = name === '' ? null : { name, scale, runtime: true };
+        if (await ditLive()) {
+          // A song is made of several windows of audio: changing the DiT between them would mix two sounds in one song.
+          const info = await engineInfo();
+          if (info?.busy || info?.queued?.length || info?.running?.length) throw fail('lora.wait', 409);
+          await setDitLora(file, scale);
+          ditCurrent = next;
+          applied = true;
+        }
+      } else if (name !== '') {
         const slot = ditCurrent?.slot === 'a' ? 'b' : 'a';   // never the folder the running engine reads
         try {
-          const result = await mergeLora({ baseDir: join(modelsFolder(options), 'dit'), file: 'weights.safetensors', loraFile: file, dest: ditDir(slot), strength: scale });
-          console.log('DiT LoRA ' + name + ' × ' + scale + ': ' + result.matrices + ' matrices merged in ' + result.seconds.toFixed(1) + ' s');
+          await mergeDit(name, file, scale, slot, options);
         } catch (error) {
           console.error(error.message);
           throw error.key ? error : fail('lora.merge', 500, error.message);
         }
         next = { name, scale, slot };
       }
-      await writeFile(ditConfig + '.tmp', JSON.stringify(next || {}));
-      await rename(ditConfig + '.tmp', ditConfig);
-      return reply(res, 200, { next });
+      await saveDit(next);
+      return reply(res, 200, { next, live: applied });
     }
     const { name, scale, auto } = await readJson(req);
     const info = await engineInfo();

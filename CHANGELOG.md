@@ -2,7 +2,7 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
-## Unreleased
+## 1.2.0 (2026-12-14)
 
 ### Added
 - **A sound LoRA in a part of the steps only** (experimental). In the Sound card of the LoRA window, **Steps it acts

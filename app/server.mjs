@@ -73,6 +73,34 @@ async function restartEngine() {
   launchEngine();
 }
 
+// Free VRAM: stop the engine the studio started and leave it off, so that other programs can use the graphics
+// card. Reload model starts it again with the LoRA choices as they are then. One change at a time.
+let engineChange = Promise.resolve();
+const engineAlive = () => {
+  const child = engine.process;
+  return Boolean(child?.pid) && child.exitCode === null && child.signalCode === null;
+};
+function changeEngine(task) {
+  const result = engineChange.then(async () => {
+    await engineStart;
+    if (!engine.managed) throw fail('engine.external', 409);
+    return task();
+  });
+  engineChange = result.catch(() => {});
+  return result;
+}
+const unloadEngine = () => changeEngine(async () => {
+  const child = engine.process;
+  await stopEngine(engine);
+  if (engineAlive()) await Promise.race([new Promise(done => child.once('close', done)), delay(10000)]);
+  engine = { managed: true, unloaded: true, models: engine.models, detail: note('engine.unloaded') };
+});
+const reloadEngine = () => changeEngine(async () => {
+  if (engineAlive()) return;
+  engine = { managed: true, restarting: true, detail: note('engine.restarting') };
+  launchEngine();
+});
+
 const sessionPath = /^\/api\/sessions\/[a-f0-9]{32}(?:\/(events|pcm|flac|mp3|wav|song|pause|resume|stop|retake|score))?$/i;
 const sessionReads = new Set([undefined, 'events', 'pcm', 'flac', 'mp3', 'wav']);
 const sessionWrites = new Set(['song', 'pause', 'resume', 'stop', 'retake', 'score']);
@@ -155,7 +183,10 @@ function exportDisposition(title, format) {
 
 async function studioStatus(lang) {
   const detail = localize(lang, engine.detail);
-  if (!engine.url) return { readiness: engine.restarting ? 'warming' : 'offline', detail, managed: engine.managed, models: engine.models };
+  if (!engine.url) {
+    const readiness = engine.restarting ? 'warming' : engine.unloaded ? 'unloaded' : 'offline';
+    return { readiness, detail, managed: engine.managed, models: engine.models };
+  }
   try {
     const signal = AbortSignal.timeout(1500);
     const [identity, info] = await Promise.all(['identity', 'info'].map(async name => {
@@ -169,7 +200,7 @@ async function studioStatus(lang) {
       runtimeFailed = false;
       await refuseRuntime();
     }
-    return { connected: true, ...info, version: identity.version, detail };
+    return { connected: true, ...info, version: identity.version, detail, managed: engine.managed };
   } catch {
     const child = engine.process;
     const starting = child?.pid && child.exitCode === null && child.signalCode === null;
@@ -206,6 +237,14 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/studio/adapters') {
       return await adapters({ req, res, url, reply, readBytes, readJson, restart: restartEngine, options: values, engineInfo: () => studioStatus('en') });
+    }
+    if (url.pathname === '/studio/engine') {
+      // ?unload frees the graphics memory (the answer comes when the engine has stopped); ?reload starts it again.
+      if (req.method !== 'POST' || req.headers['x-studio'] !== 'engine') throw fail('request.forbidden', 403);
+      if (url.searchParams.has('unload')) await unloadEngine();
+      else if (url.searchParams.has('reload')) await reloadEngine();
+      else throw fail('request.path', 404);
+      return reply(res, 200, await studioStatus(lang));
     }
     if (url.pathname === '/studio/convert') {
       // Convert audio: POST the file, then GET the result (?get=<id>&download=<name>); a plain GET lists the formats.

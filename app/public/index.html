@@ -20,7 +20,10 @@
         <a href="#create" data-i18n="nav.create">Create</a>
         <a href="#library" data-i18n="nav.library">Library</a>
       </nav>
-      <div class="engine-state" id="engine-state" data-state="warming" role="status"><i></i><span id="engine-label" data-i18n="engine.connecting">Connecting to the engine</span></div>
+      <div class="engine-box">
+        <div class="engine-state" id="engine-state" data-state="warming" role="status"><i></i><span id="engine-label" data-i18n="engine.connecting">Connecting to the engine</span></div>
+        <button class="secondary engine-memory" id="engine-memory" type="button" hidden>Free VRAM</button>
+      </div>
       <label class="language"><span class="visually-hidden" data-i18n="lang.label">Language</span><select id="language"><option value="en">English</option><option value="it">Italiano</option></select></label>
     </div>
   </header>

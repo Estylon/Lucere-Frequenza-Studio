@@ -162,11 +162,48 @@ function paintHealth() {
   const modelState = byId('engine-state');
   modelState.dataset.state = health.readiness;
   modelState.title = health.detail || '';
-  const known = ['ready', 'warming', 'cold', 'failed', 'offline'].includes(health.readiness);
+  const known = ['ready', 'warming', 'cold', 'failed', 'offline', 'unloaded'].includes(health.readiness);
   setText(byId('engine-label'), t('engine.' + (known ? health.readiness : 'unknown')));
+  paintMemory();
   const active = (health.running?.length || Number(Boolean(health.busy))) + (health.queued?.length || 0);
   setText(byId('queue-status'), active ? t(active === 1 ? 'queue.one' : 'queue.many', active) : t('queue.idle'));
 }
+
+// Free VRAM / Reload model: one button next to the engine's state, for an engine the studio started itself.
+// With the engine off (unloaded, or stopped for another reason) it offers to start it; otherwise to stop it.
+let memoryTask = '';
+const engineOff = () => ['unloaded', 'offline'].includes(state.health.readiness);
+function paintMemory() {
+  const button = byId('engine-memory');
+  const health = state.health;
+  button.hidden = health.unreachable || health.managed === false || (health.managed === undefined && !memoryTask);
+  button.disabled = Boolean(memoryTask);
+  const reload = engineOff();
+  setText(button, memoryTask ? t('memory.' + memoryTask) : t(reload ? 'memory.reload' : 'memory.free'));
+  button.title = t(reload ? 'memory.reload.title' : 'memory.free.title');
+}
+byId('engine-memory').onclick = async () => {
+  const reload = engineOff();
+  if (!reload) {
+    const health = state.health;
+    const active = (health.running?.length || Number(Boolean(health.busy))) + (health.queued?.length || 0);
+    if (!confirm(t(active ? 'memory.confirm.busy' : 'memory.confirm'))) return;
+  }
+  memoryTask = reload ? 'starting' : 'freeing';
+  paintMemory();
+  try {
+    const response = await fetch('/studio/engine?' + (reload ? 'reload' : 'unload'), {
+      method: 'POST', headers: { 'X-Studio': 'engine', ...languageHeader() }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || t('error.request', response.status));
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    memoryTask = '';
+    await refreshHealth();
+  }
+};
 
 async function loadLibrary({ userAction = false } = {}) {
   const revision = ++state.listRequest;
@@ -217,7 +254,7 @@ function renderLibrary() {
     const offline = !state.health.connected;
     const searching = Boolean(byId('search').value.trim());
     setText(byId('empty-title'), t('empty.' + (offline && state.health.readiness === 'warming' ? 'warming'
-      : offline ? 'offline' : searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));
+      : offline && state.health.readiness === 'unloaded' ? 'unloaded' : offline ? 'offline' : searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));
     setText(byId('empty-copy'), offline
       ? (state.health.detail || t('empty.copy.offline'))
       : t('empty.copy.' + (searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));

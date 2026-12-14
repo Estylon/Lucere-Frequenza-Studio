@@ -28,7 +28,8 @@ test('interface texts built in JavaScript exist in both languages', async () => 
     for (const key of keysIn(source, /:\s*'([a-z-]+(?:\.[a-z-]+)+)'[,)]/g)) used.add(key);
   }
   const prefixes = { 'status.': ['queued', 'running', 'pausing', 'paused', 'stopped', 'complete', 'failed'],
-    'engine.': ['ready', 'warming', 'cold', 'failed', 'offline', 'unknown'], 'empty.': ['warming', 'offline', 'search', 'liked', 'none'],
+    'engine.': ['ready', 'warming', 'cold', 'failed', 'offline', 'unloaded', 'unknown'], 'memory.': ['free', 'reload', 'freeing', 'starting'],
+    'empty.': ['unloaded', 'warming', 'offline', 'search', 'liked', 'none'],
     'empty.copy.': ['search', 'liked', 'none', 'offline'], 'stage.': ['plan', 'abc', 'music'],
     'convert.format.': ['mp3', 'flac', 'wav', 'm4a', 'ogg', 'opus'] };
   for (const [prefix, names] of Object.entries(prefixes)) {

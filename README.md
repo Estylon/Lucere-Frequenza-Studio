@@ -54,6 +54,15 @@ If you already have the engine archive, run `node engine.mjs --archive "C:\path\
 - Pick a track as **A** and another as **B**, then **Compare A/B**: the player keeps the position when you switch.
 - **My presets** saves the description and the musical settings. **Bookmarks** mark points of a song to return to, or to regenerate from.
 
+## Free VRAM and Reload model
+
+Next to the engine's state, at the top of the page, there is one button that changes with the state.
+
+- **Free VRAM** stops the engine, which is the only part of the studio that uses the graphics card, so that its memory goes back to other programs (a game, another AI program, a video editor). The page stays open: songs, projects, presets and the LoRA choices are kept, and you can still listen to the library's saved songs, download them and convert audio. A song being generated or waiting in the queue is interrupted: the page asks before doing it.
+- **Reload model** starts the engine again, with the LoRA choices as they are at that moment. It takes as long as a normal start (one to three minutes); the state reads *Loading engine* and then *Engine ready*.
+
+While the model is unloaded the state reads *Model unloaded · VRAM free* and Generate is off. The button is shown only when the studio started the engine itself: with `--ace-url` the engine belongs to another program, which is where to stop and start it. If the engine stopped for another reason, the same button offers to start it again.
+
 ## Convert audio
 
 **Convert audio**, next to Load LoRA, turns an audio file from your computer into another format: a FLAC into an MP3, for example.
@@ -134,6 +143,8 @@ The server listens on the loopback address only. It forwards generation, history
 | `GET /studio/workspace` | Projects, presets and the project of each song |
 | `GET /studio/adapters` | The LoRAs (each with its `kind`, `lm` or `dit`), the one in use, the one chosen for the next start, the LoRA folder, `live`: whether a choice is applied at once, and `dit`: the DiT LoRA in use and the one for the next start |
 | `POST /studio/adapters` | Import, choose, LoRA folder, restart, trigger word, DiT LoRA (header `X-Studio: adapters`) |
+| `POST /studio/engine?unload` | Stops the engine and frees the graphics memory (header `X-Studio: engine`); answers like `/studio/status`, with `readiness: "unloaded"` |
+| `POST /studio/engine?reload` | Starts the engine again (same header); the answer comes at once, with `readiness: "warming"` |
 | `GET /studio/convert` | The formats FFmpeg can write here, each with its quality choices |
 | `POST /studio/convert?format=mp3&quality=320` | Converts the audio file sent as the body (header `X-Studio: convert`); answers `id`, `format` and `bytes` |
 | `GET /studio/convert?get=ID&download=Name` | The converted file, as a download |

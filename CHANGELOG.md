@@ -5,6 +5,9 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 ## Unreleased
 
 ### Added
+- **Free VRAM / Reload model**: a button next to the engine's state stops the engine the studio started, so that
+  the graphics memory goes back to other programs, and starts it again when you want to generate. The page, the
+  library, the projects and the LoRA choices stay as they are. `POST /studio/engine?unload` and `?reload`.
 - **Convert audio**: a new window, next to Load LoRA, turns an audio file from your computer into MP3, FLAC, WAV,
   M4A (AAC), OGG Vorbis or Opus, at the quality you choose. FFmpeg does it on your computer; tags are kept, and
   the cover picture too in MP3 and FLAC. It works without the engine. `GET` and `POST /studio/convert`.

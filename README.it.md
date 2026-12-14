@@ -54,6 +54,15 @@ Se hai già l'archivio del motore, esegui `node engine.mjs --archive "C:\percors
 - Scegli una traccia come **A** e un'altra come **B**, poi **Confronta A/B**: il lettore mantiene la posizione quando passi dall'una all'altra.
 - **Preset personali** salva la descrizione e le impostazioni musicali. I **Segnalibri** segnano i punti di un brano a cui tornare, o da cui rigenerare.
 
+## Libera VRAM e Ricarica il modello
+
+Accanto allo stato del motore, in alto nella pagina, c'è un pulsante che cambia secondo lo stato.
+
+- **Libera VRAM** spegne il motore, che è l'unica parte dello studio a usare la scheda video: la sua memoria torna a disposizione degli altri programmi (un gioco, un altro programma di AI, un editor video). La pagina resta aperta: brani, progetti, preset e scelte dei LoRA restano, e puoi ancora ascoltare i brani salvati nella libreria, scaricarli e convertire audio. Una canzone in generazione o in coda viene interrotta: la pagina chiede conferma prima.
+- **Ricarica il modello** riaccende il motore, con le scelte dei LoRA di quel momento. Ci mette quanto un avvio normale (da uno a tre minuti); lo stato dice *Caricamento motore* e poi *Motore pronto*.
+
+Mentre il modello è scaricato lo stato dice *Modello scaricato · VRAM libera* e Genera è spento. Il pulsante compare solo quando il motore l'ha avviato lo studio: con `--ace-url` il motore è di un altro programma, ed è lì che va fermato e avviato. Se il motore si è fermato per un altro motivo, lo stesso pulsante propone di riaccenderlo.
+
 ## Converti audio
 
 **Converti audio**, accanto a Carica LoRA, trasforma un file audio del tuo computer in un altro formato: per esempio un FLAC in un MP3.
@@ -134,6 +143,8 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `GET /studio/workspace` | Progetti, preset e progetto di ogni brano |
 | `GET /studio/adapters` | I LoRA (ognuno con il suo `kind`, `lm` o `dit`), quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, `live`: se una scelta viene applicata subito, e `dit`: il LoRA sul DiT in uso e quello per il prossimo avvio |
 | `POST /studio/adapters` | Importa, scegli, cartella dei LoRA, riavvia, parola chiave, LoRA sul DiT (intestazione `X-Studio: adapters`) |
+| `POST /studio/engine?unload` | Spegne il motore e libera la memoria della scheda video (intestazione `X-Studio: engine`); risponde come `/studio/status`, con `readiness: "unloaded"` |
+| `POST /studio/engine?reload` | Riaccende il motore (stessa intestazione); la risposta arriva subito, con `readiness: "warming"` |
 | `GET /studio/convert` | I formati che FFmpeg sa scrivere qui, ognuno con le sue scelte di qualità |
 | `POST /studio/convert?format=mp3&quality=320` | Converte il file audio mandato come corpo (intestazione `X-Studio: convert`); risponde con `id`, `format` e `bytes` |
 | `GET /studio/convert?get=ID&download=Nome` | Il file convertito, come download |

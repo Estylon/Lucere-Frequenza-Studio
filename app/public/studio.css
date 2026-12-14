@@ -198,6 +198,11 @@ input[type=checkbox], input[type=range], progress { accent-color: var(--accent);
 .studio-dialog::backdrop { background:#100b17bd; }
 .studio-dialog .field input { width:100%; min-width:0; }
 .studio-dialog .primary { margin-top:12px; }
+.studio-dialog p + .field { margin-top:12px; }
+.studio-dialog [role=status] { margin-top:10px; }
+.studio-dialog [role=status] a { color:inherit; }
+.dialog-part { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+.dialog-part h3 { margin-bottom:10px; font-size:15px; }
 .project-cover { display:flex; align-items:center; gap:12px; margin-bottom:10px; }
 .project-cover img { border-radius:8px; object-fit:cover; background:var(--input); }
 .compare-toggle { display:grid; grid-template-columns:1fr 1fr; gap:5px; }

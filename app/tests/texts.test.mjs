@@ -29,7 +29,8 @@ test('interface texts built in JavaScript exist in both languages', async () => 
   }
   const prefixes = { 'status.': ['queued', 'running', 'pausing', 'paused', 'stopped', 'complete', 'failed'],
     'engine.': ['ready', 'warming', 'cold', 'failed', 'offline', 'unknown'], 'empty.': ['warming', 'offline', 'search', 'liked', 'none'],
-    'empty.copy.': ['search', 'liked', 'none', 'offline'], 'stage.': ['plan', 'abc', 'music'] };
+    'empty.copy.': ['search', 'liked', 'none', 'offline'], 'stage.': ['plan', 'abc', 'music'],
+    'convert.format.': ['mp3', 'flac', 'wav', 'm4a', 'ogg', 'opus'] };
   for (const [prefix, names] of Object.entries(prefixes)) {
     used.delete(prefix);
     for (const name of names) used.add(prefix + name);
@@ -56,9 +57,10 @@ test('fixed texts of the page have an Italian translation', async () => {
 
 test('server messages exist in both languages', async () => {
   const used = new Set();
-  for (const file of ['server.mjs', 'engine.mjs', 'adapters.mjs', 'library.mjs', 'lora-merge.mjs']) {
+  for (const file of ['server.mjs', 'engine.mjs', 'adapters.mjs', 'library.mjs', 'lora-merge.mjs', 'media.mjs']) {
     const source = await read(file);
     for (const key of keysIn(source, /\b(?:fail|note|error)\(\s*'([a-z-]+\.[a-z-]+)'/g)) used.add(key);
+    if (file === 'media.mjs') continue;   // its other quoted names are file names (cover.png), not messages
     for (const key of keysIn(source, /[?:]\s*'((?:engine|request|title|project|export|text|draft|option|song|id|cover|preset|bookmark|lora|port)\.[a-z-]+)'/g)) used.add(key);
     for (const key of keysIn(source, /key:\s*'([a-z-]+\.[a-z-]+)'/g)) used.add(key);
   }

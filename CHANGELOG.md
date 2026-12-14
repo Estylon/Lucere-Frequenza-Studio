@@ -4,6 +4,17 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
 ## Unreleased
 
+### Added
+- **Convert audio**: a new window, next to Load LoRA, turns an audio file from your computer into MP3, FLAC, WAV,
+  M4A (AAC), OGG Vorbis or Opus, at the quality you choose. FFmpeg does it on your computer; tags are kept, and
+  the cover picture too in MP3 and FLAC. It works without the engine. `GET` and `POST /studio/convert`.
+- **LoRA for the DiT (experimental)**: the Load LoRA window has a second list for the DiT LoRAs made by the DiT
+  training of Lucere AFV1 Trainer (metadata `target: dit`). Apply builds a copy of the `dit` folder with the LoRA
+  merged in (about 6 GB) and restarts the engine on it (`serve --dit`); going back to the original DiT deletes the
+  copy. It can be used together with a LoRA on the language model, which is still applied at once.
+- `POST /studio/adapters?dit` chooses the DiT LoRA for the next start; `GET /studio/adapters` also returns `dit`
+  and the `kind` of every LoRA.
+
 ### Fixed
 - **"Apply now" on a freshly installed or updated engine.** The first time its LoRA code runs, the engine builds a
   small helper with the C compiler it ships, and looked for that compiler inside the studio's layered Python

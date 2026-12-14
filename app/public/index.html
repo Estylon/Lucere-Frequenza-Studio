@@ -51,6 +51,7 @@
         <button data-view="write" aria-pressed="false" data-i18n="view.write">Writing</button>
         <button data-view="listen" aria-pressed="false" data-i18n="view.listen">Listening</button>
       </div>
+      <button class="secondary" id="open-converter" data-i18n="convert.open">Convert audio</button>
       <button class="secondary" id="load-lora" data-i18n="lora.open">Load LoRA</button>
     </div>
     <div class="workspace">
@@ -220,6 +221,25 @@
     <p data-i18n="loader.about">Accepts language-model LoRAs made with Lucere AFV1 Trainer (the same format as the community LoRAs for ACE Music V1 Flash). The engine loads the LoRA while it runs: Apply now puts it in use from the next song, with no restart and no copy of the model, and the same goes for a change of strength or a return to the base model. Where that is not possible (a LoRA above rank 64, or an engine that does not run the BF16 model), Apply builds a copy of the language model with the LoRA merged in (about 4 GB) and restarts the engine; the previous copy is deleted at the restart.</p>
     <div class="actions"><button class="primary" id="apply-adapter">Apply and restart the engine</button> <button class="secondary" id="prepare-adapter" data-i18n="loader.prepare">Prepare for the next start</button></div>
     <p id="loader-result" role="status"></p>
+    <div class="dialog-part">
+      <h3 data-i18n="dit.title">LoRA for the DiT (experimental)</h3>
+      <p id="dit-applied"></p>
+      <p id="dit-help" hidden></p>
+      <label class="field" data-i18n="dit.label">DiT LoRA<select id="choose-dit"><option value="">Original DiT</option></select></label>
+      <label class="field" data-i18n="loader.strength">Strength <output id="dit-scale-label">1.00</output><input type="range" id="dit-strength" min="0.05" max="2" step="0.05" value="1"></label>
+      <p data-i18n="dit.about">The DiT is the part of the model that turns the composition into sound. A LoRA for it is made with the DiT training of Lucere AFV1 Trainer, is imported or read from your folder with the controls above, and can be used together with a LoRA on the language model. The engine cannot load it while it runs: Apply builds a copy of the DiT with the LoRA merged in (about 6 GB) and restarts the engine on it. The copy is deleted when you go back to the original DiT. Strength 1 is the LoRA as it was trained.</p>
+      <div class="actions"><button class="primary" id="apply-dit">Apply and restart the engine</button> <button class="secondary" id="prepare-dit" data-i18n="loader.prepare">Prepare for the next start</button></div>
+      <p id="dit-result" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="converter" class="studio-dialog" aria-labelledby="converter-title">
+    <div class="section-head"><h2 id="converter-title" data-i18n="convert.title">Convert audio</h2><button class="quiet" id="converter-close" data-i18n="close">Close</button></div>
+    <p data-i18n="convert.about">Choose an audio file on your computer and the format you want: the studio converts it with FFmpeg and hands you the new file to save. Nothing leaves your computer. Tags are kept, and the cover picture too in MP3 and FLAC.</p>
+    <label class="field" data-i18n="convert.file">Audio file<input type="file" id="convert-file" accept="audio/*,video/*,.flac,.wav,.mp3,.m4a,.aac,.ogg,.opus,.aif,.aiff,.wma"></label>
+    <label class="field" data-i18n="convert.format">Convert to<select id="convert-format"></select></label>
+    <label class="field" id="convert-quality-row" data-i18n="convert.quality">Quality<select id="convert-quality"></select></label>
+    <div class="actions"><button class="primary" id="convert-run" data-i18n="convert.run">Convert</button></div>
+    <p id="convert-result" role="status"></p>
   </dialog>
   <dialog id="project-dialog" class="studio-dialog" aria-labelledby="project-dialog-title">
     <form id="project-form">

@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdtemp, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { fail } from './messages.mjs';
 
 const ffmpeg = process.env.FREQUENZA_FFMPEG || 'ffmpeg';
 export const canTag = spawnSync(ffmpeg, ['-version'], { stdio: 'ignore', windowsHide: true, timeout: 5000 }).status === 0;
@@ -55,4 +57,101 @@ export async function exportTagged({ response, dir, format, title, tags, disposi
     await Promise.all([input, output, cover].map(file => rm(file, { force: true })));
     await rmdir(temp);
   }
+}
+
+// Convert audio: a file sent by the page is turned into another format with FFmpeg and kept until the page
+// has saved it. Each format has its content type, the FFmpeg encoder it needs, its quality choices (the first
+// is the suggested one; kbps, or bits for WAV) and whether the file can carry a cover picture.
+const formats = {
+  mp3: { type: 'audio/mpeg', encoder: 'libmp3lame', qualities: ['320', '256', '192', '128'], cover: true,
+    args: quality => ['-c:a', 'libmp3lame', '-b:a', quality + 'k', '-id3v2_version', '3'] },
+  flac: { type: 'audio/flac', encoder: 'flac', qualities: [], cover: true, args: () => ['-c:a', 'flac'] },
+  wav: { type: 'audio/wav', encoder: 'pcm_s16le', qualities: ['24', '16'],
+    args: quality => ['-c:a', quality === '16' ? 'pcm_s16le' : 'pcm_s24le'] },
+  m4a: { type: 'audio/mp4', encoder: 'aac', qualities: ['256', '192', '128'],
+    args: quality => ['-c:a', 'aac', '-b:a', quality + 'k', '-movflags', '+faststart'] },
+  ogg: { type: 'audio/ogg', encoder: 'libvorbis', qualities: ['256', '192', '128'],
+    args: quality => ['-c:a', 'libvorbis', '-b:a', quality + 'k'] },
+  opus: { type: 'audio/ogg', encoder: 'libopus', qualities: ['192', '128', '96'],
+    args: quality => ['-c:a', 'libopus', '-b:a', quality + 'k'] }
+};
+
+// The formats this FFmpeg can write: name -> quality choices. Empty without FFmpeg.
+let encoders;
+export function convertFormats() {
+  if (!canTag) return {};
+  encoders ??= new Set([...(spawnSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8', windowsHide: true, timeout: 10000 }).stdout || '')
+    .matchAll(/^\s*A\S*\s+(\S+)/gm)].map(match => match[1]));
+  return Object.fromEntries(Object.entries(formats).filter(([, format]) => encoders.has(format.encoder)).map(([name, format]) => [name, format.qualities]));
+}
+
+const convertLimit = 2 * 1024 ** 3;
+const keepFor = 15 * 60 * 1000;
+let converting = false;
+let converted = null;   // the last result, kept until the next conversion or for a quarter of an hour
+
+async function sweep(dir) {
+  clearTimeout(converted?.timer);
+  converted = null;
+  for (const name of await readdir(dir).catch(() => [])) {
+    if (name.startsWith('.convert-')) await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// Reads the request body into a file, converts it and answers { id, format, bytes }. The sound is converted;
+// tags are kept, and so is the cover picture where the format has room for one.
+export async function convertAudio({ req, dir, format, quality, signal }) {
+  if (!canTag) throw fail('convert.ffmpeg', 503);
+  const choice = Object.hasOwn(convertFormats(), format) ? formats[format] : null;
+  if (!choice || (choice.qualities.length ? !choice.qualities.includes(quality) : quality !== '')) throw fail('convert.format');
+  if (converting) throw fail('convert.busy', 409);
+  converting = true;
+  let temp;
+  try {
+    await sweep(dir);
+    temp = await mkdtemp(join(dir, '.convert-'));
+    const input = join(temp, 'source'), output = join(temp, 'converted.' + format);
+    let size = 0;
+    await pipeline(req, async function* (source) {
+      for await (const chunk of source) {
+        size += chunk.length;
+        if (size > convertLimit) throw fail('convert.size', 413);
+        yield chunk;
+      }
+    }, createWriteStream(input, { flags: 'wx' }), { signal });
+    if (!size) throw fail('convert.empty');
+    const head = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', input, '-map', '0:a:0', '-map_metadata', '0'];
+    const tail = [...choice.args(quality), output];
+    const withCover = choice.cover && await remux([...head, '-map', '0:v:0?', '-c:v', 'copy', '-disposition:v:0', 'attached_pic', ...tail], signal)
+      .then(() => true, () => false);
+    if (signal.aborted) throw signal.reason;
+    // without a picture, also when the source's picture does not fit the new file
+    if (!withCover) {
+      await remux([...head, '-vn', ...tail], signal).catch(error => {
+        if (signal.aborted) throw error;
+        console.error('Convert audio:', error.message.trim().split('\n').pop());
+        throw fail('convert.failed', 422);
+      });
+    }
+    await rm(input, { force: true });
+    const bytes = (await stat(output)).size;
+    const id = randomBytes(16).toString('hex');
+    const timer = setTimeout(() => { if (converted?.id === id) sweep(dir); }, keepFor);
+    timer.unref();
+    converted = { id, file: output, type: choice.type, format, bytes, timer };
+    return { id, format, bytes };
+  } catch (error) {
+    if (temp) await rm(temp, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  } finally {
+    converting = false;
+  }
+}
+
+// Sends the converted file, as a download with the given disposition.
+export async function sendConverted({ id, res, disposition, signal }) {
+  const result = converted?.id === id ? converted : null;
+  if (!result || !(await stat(result.file).then(item => item.isFile(), () => false))) throw fail('convert.gone', 404);
+  res.writeHead(200, { 'Content-Type': result.type, 'Content-Length': result.bytes, 'Content-Disposition': disposition(result.format), 'Cache-Control': 'no-store' });
+  await pipeline(createReadStream(result.file), res, { signal });
 }

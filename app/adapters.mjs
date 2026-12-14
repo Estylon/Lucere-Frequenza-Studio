@@ -1,8 +1,12 @@
-// Load LoRA: language-model LoRAs for ACE Music V1 Flash (as made by Lucere AFV1 Trainer, the layout of the
-// community LoRAs): tensors "<layer>/<module>/A|B", metadata rank, alpha and optionally trigger.
+// Load LoRA: LoRAs for ACE Music V1 Flash as made by Lucere AFV1 Trainer.
+// Language-model LoRAs (the layout of the community LoRAs): tensors "<layer>/<module>/A|B", metadata rank, alpha
+// and optionally trigger.
 // The engine loads the chosen LoRA while it runs (lora-runtime.mjs): the next song uses it, with no restart.
 // Where that is not possible the studio builds, as it always did, a copy of the language model with the LoRA
 // merged in and starts the engine on that copy (serve --target).
+// DiT LoRAs (metadata target: dit, tensors "<tensor of dit/weights.safetensors>.A|.B") are a second, separate
+// choice: the engine has no way to load one while it runs, so the studio builds a copy of the dit folder with the
+// LoRA merged in and starts the engine on it (serve --dit). The two kinds can be used together.
 // LoRAs come from the studio's own folder (imported files) and from a folder of the user's, read in place.
 import { readdir, mkdir, writeFile, rename, stat, open, rm, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -18,6 +22,8 @@ const sizeLimit = 700_000_000;
 const valid = name => typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}$/.test(name)
   && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name);
 const slotDir = slot => join(root, '.slot-' + slot);
+const ditConfig = join(root, 'dit.json');
+const ditDir = slot => join(root, '.dit-' + slot);
 
 // The user's own folder of LoRAs (for instance the trainer's runs), read where it is: nothing is copied.
 // Its LoRAs are named "dir:<path inside the folder, without .safetensors>".
@@ -57,7 +63,20 @@ async function selection() {
   return null;
 }
 
+// The DiT with a LoRA merged in, chosen for the next start, if its copy is really there.
+async function ditSelection() {
+  try {
+    const saved = JSON.parse(await readFile(ditConfig, 'utf8'));
+    if (!(await loraFile(saved.name)) || !(saved.scale > 0 && saved.scale <= 2) || !['a', 'b'].includes(saved.slot)) return null;
+    if ((await stat(join(ditDir(saved.slot), 'weights.safetensors'))).isFile()) return { name: saved.name, scale: saved.scale, slot: saved.slot };
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn(error.message);
+  }
+  return null;
+}
+
 let current = null;   // what the running engine is using
+let ditCurrent = null;   // the DiT LoRA the running engine was started on
 let runtime = null;   // what the running engine was given to load LoRAs while it runs, or null: then they are merged
 let busy = false;
 
@@ -85,8 +104,9 @@ export function withTrigger(caption) {
 function describe(length, json, size) {
   const meta = json.__metadata__ || {};
   const keys = Object.keys(json).filter(key => key !== '__metadata__');
-  if (!(Number(meta.rank) > 0) || !(Number(meta.alpha) > 0) || !keys.length
-      || !keys.every(key => /^\d+\/[A-Za-z0-9_/]+\/[AB]$/.test(key))) return null;
+  const kind = meta.target === 'dit' ? 'dit' : 'lm';
+  const name = kind === 'dit' ? /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*\.[AB]$/ : /^\d+\/[A-Za-z0-9_/]+\/[AB]$/;
+  if (!(Number(meta.rank) > 0) || !(Number(meta.alpha) > 0) || !keys.length || !keys.every(key => name.test(key))) return null;
   let end = 0;
   for (const key of keys) {
     const tensor = json[key];
@@ -96,8 +116,9 @@ function describe(length, json, size) {
   }
   if (size !== 8 + length + end || size > sizeLimit) throw fail('lora.size');
   return {
+    kind,
     rank: Number(meta.rank),
-    trigger: String(meta.trigger || '').replace(/[,\s]+$/, '').slice(0, 40),
+    trigger: kind === 'dit' ? '' : String(meta.trigger || '').replace(/[,\s]+$/, '').slice(0, 40),
     mb: Math.round(size / 1e6)
   };
 }
@@ -135,10 +156,16 @@ async function describeFile(file) {
 const usesStandardModel = options => !(options.models || options['ace-url'] || process.env.ACEMUSIC_MODELS || process.env.FREQUENZA_ACE_URL);
 
 // Called before every engine start: hands the engine what it needs to load LoRAs while it runs and tells the
-// plugin the saved choice, or adds --target for a merged copy; removes the copies that are not used.
+// plugin the saved choice, or adds --target for a merged copy; adds --dit for a DiT with a LoRA merged in;
+// removes the copies that are not used.
 export async function adapterOptions(options, allowRuntime = true) {
-  current = runtime = null;
+  current = runtime = ditCurrent = null;
   if (!usesStandardModel(options)) return options;
+  ditCurrent = await ditSelection();
+  for (const slot of ['a', 'b']) {
+    if (ditCurrent?.slot !== slot) await rm(ditDir(slot), { recursive: true, force: true }).catch(() => {});
+  }
+  if (ditCurrent) options = { ...options, dit: ditDir(ditCurrent.slot) };
   current = await selection();
   runtime = allowRuntime ? await prepareRuntime() : null;
   const file = current && await loraFile(current.name);
@@ -205,7 +232,8 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
     Object.assign(loras, await folderLoras());
     // live: a LoRA of rank up to maxRank, and the base model, are applied at once, with no restart.
     return reply(res, 200, {
-      loras, current, next: await selection(), busy, available: usesStandardModel(options),
+      loras, current, next: await selection(), dit: { current: ditCurrent, next: await ditSelection() },
+      busy, available: usesStandardModel(options),
       live: await live(await engineInfo()), maxRank, problem: runtime ? (await runtimeStatus()).error : '', folder: await loraFolder()
     });
   }
@@ -246,6 +274,29 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
       await restart();
       return reply(res, 200, { restarting: true });
     }
+    if (url.searchParams.has('dit')) {
+      // The DiT LoRA for the next start ("" is the original DiT): the copy is built now, the engine reads it at its start.
+      const { name, scale } = await readJson(req);
+      let next = null;
+      if (name !== '') {
+        const file = await loraFile(name);
+        if (!file || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw fail('lora.choice');
+        const lora = await describeFile(file).catch(error => { throw error.key ? error : fail('lora.missing', 404); });
+        if (lora?.kind !== 'dit') throw fail('lora.kind');
+        const slot = ditCurrent?.slot === 'a' ? 'b' : 'a';   // never the folder the running engine reads
+        try {
+          const result = await mergeLora({ baseDir: join(modelsFolder(options), 'dit'), file: 'weights.safetensors', loraFile: file, dest: ditDir(slot), strength: scale });
+          console.log('DiT LoRA ' + name + ' × ' + scale + ': ' + result.matrices + ' matrices merged in ' + result.seconds.toFixed(1) + ' s');
+        } catch (error) {
+          console.error(error.message);
+          throw error.key ? error : fail('lora.merge', 500, error.message);
+        }
+        next = { name, scale, slot };
+      }
+      await writeFile(ditConfig + '.tmp', JSON.stringify(next || {}));
+      await rename(ditConfig + '.tmp', ditConfig);
+      return reply(res, 200, { next });
+    }
     const { name, scale, auto } = await readJson(req);
     const info = await engineInfo();
     const atOnce = await live(info);
@@ -266,6 +317,7 @@ export async function adapters({ req, res, url, reply, readBytes, readJson, rest
       if (!file || !Number.isFinite(scale) || scale < 0.05 || scale > 2) throw fail('lora.choice');
       const lora = await describeFile(file).catch(error => { throw error.key ? error : fail('lora.missing', 404); });
       if (!lora) throw fail('lora.format');
+      if (lora.kind !== 'lm') throw fail('lora.kind');
       if (runtime && lora.rank <= maxRank) {
         // The engine loads it while it runs: nothing to build, and no restart if it already runs the base model.
         next = { name, scale, runtime: true, auto: auto !== false };

@@ -1,10 +1,12 @@
-// Builds a copy of the ACE Music V1 Flash language model with a LoRA merged in, in plain Node.
-// W' = W + B·A · (alpha / rank) · strength, for every "<layer>/<module>/A|B" pair of the LoRA file.
+// Builds a copy of a part of the ACE Music V1 Flash model with a LoRA merged in, in plain Node.
+// W' = W + B·A · (alpha / rank) · strength, for every A/B pair of the LoRA file. Two layouts are read:
+// - language model: "<layer>/<module>/A|B" changes model.language_model.layers.<layer>.<module>.weight of lm/model.safetensors;
+// - DiT (metadata target: dit): "<tensor name>.A|.B" changes that tensor of dit/weights.safetensors.
 // The model file is copied once and only the touched tensors are rewritten in place, on a few threads.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { open, cp, copyFile, mkdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fail } from './messages.mjs';
 
 const headerLimit = 100 * 1024 * 1024;
@@ -35,16 +37,20 @@ function tensor(entry, start) {
 // Pairs every LoRA matrix with the weight it changes and checks that the shapes agree.
 export async function mergePlan(loraFile, modelFile) {
   const lora = await readHeader(loraFile).catch(() => { throw fail('lora.invalid'); });
-  const model = await readHeader(modelFile).catch(() => { throw fail('lora.base', 404, dirname(modelFile)); });
+  const model = await readHeader(modelFile).catch(() => { throw fail('lora.base', 404, modelFile); });
   const meta = lora.json.__metadata__ || {};
   const rank = Number(meta.rank), alpha = Number(meta.alpha);
   if (!(rank > 0) || !(alpha > 0)) throw fail('lora.format');
+  const dit = meta.target === 'dit', mark = dit ? '.' : '/';
   const jobs = [];
-  for (const key of Object.keys(lora.json).filter(name => name.endsWith('/A')).sort()) {
+  for (const key of Object.keys(lora.json).filter(name => name !== '__metadata__' && name.endsWith(mark + 'A')).sort()) {
     const stem = key.slice(0, -2);
-    const [layer, ...path] = stem.split('/');
-    const target = 'model.language_model.layers.' + layer + '.' + path.join('.') + '.weight';
-    const a = lora.json[key], b = lora.json[stem + '/B'], base = model.json[target];
+    let target = stem;
+    if (!dit) {
+      const [layer, ...path] = stem.split('/');
+      target = 'model.language_model.layers.' + layer + '.' + path.join('.') + '.weight';
+    }
+    const a = lora.json[key], b = lora.json[stem + mark + 'B'], base = model.json[target];
     if (!b || !base || !bytesPer[a.dtype] || !bytesPer[b.dtype] || !['BF16', 'F32'].includes(base.dtype)) throw fail('lora.mismatch', 400, target);
     const ta = tensor(a, lora.start), tb = tensor(b, lora.start), tw = tensor(base, model.start);
     if (!ta || !tb || !tw || ta.rows !== tb.cols || tw.rows !== tb.rows || tw.cols !== ta.cols) throw fail('lora.mismatch', 400, target);
@@ -150,10 +156,11 @@ function runWorker(task) {
   });
 }
 
-// baseDir: the model's lm folder. dest: the folder to build (replaced). strength: 1 is the LoRA as trained.
-export async function mergeLora({ baseDir, loraFile, dest, strength, threads }) {
-  const source = join(baseDir, 'model.safetensors');
-  const size = await stat(source).then(item => item.size, () => { throw fail('lora.base', 404, baseDir); });
+// baseDir: the folder of the model to copy (lm, or dit with file 'weights.safetensors'). dest: the folder to build
+// (replaced). strength: 1 is the LoRA as trained.
+export async function mergeLora({ baseDir, loraFile, dest, strength, threads, file = 'model.safetensors' }) {
+  const source = join(baseDir, file);
+  const size = await stat(source).then(item => item.size, () => { throw fail('lora.base', 404, source); });
   const { jobs, factor } = await mergePlan(loraFile, source);
   await rm(dest, { recursive: true, force: true });
   await mkdir(dest, { recursive: true });
@@ -162,7 +169,7 @@ export async function mergeLora({ baseDir, loraFile, dest, strength, threads }) 
     const free = await statfs(dest).then(info => info.bavail * info.bsize, () => Infinity);
     if (free < size + 64 * 1024 * 1024) throw fail('lora.disk', 507, (size / 1e9).toFixed(1));
     await cp(baseDir, dest, { recursive: true, filter: path => path !== source });
-    const part = join(dest, 'model.safetensors.part');
+    const part = join(dest, file + '.part');
     await copyFile(source, part);
     // Spread the matrices over the threads, largest first, so they finish together.
     const count = Math.max(1, Math.min(threads || Math.min(8, availableParallelism() - 1), jobs.length));
@@ -173,7 +180,7 @@ export async function mergeLora({ baseDir, loraFile, dest, strength, threads }) 
       group.cost += job.w.bytes;
     }
     await Promise.all(groups.map(group => runWorker({ modelFile: part, loraFile, jobs: group.jobs, factor: factor * strength })));
-    await rename(part, join(dest, 'model.safetensors'));
+    await rename(part, join(dest, file));
   } catch (error) {
     await rm(dest, { recursive: true, force: true }).catch(() => {});
     throw error;

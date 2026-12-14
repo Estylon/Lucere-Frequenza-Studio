@@ -1,4 +1,5 @@
-// The merge on a tiny made-up model: W' = W + B·A · alpha/rank · strength, in BF16 and in F32.
+// The merge on a tiny made-up model: W' = W + B·A · alpha/rank · strength, in BF16 and in F32,
+// for a language-model LoRA and for a DiT LoRA.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -95,6 +96,55 @@ test('refuses a LoRA that does not fit the model', async () => {
       '0/mlp/up_proj/B': { dtype: 'F32', shape: [2, 1], data: new Float32Array(2) }
     }, { rank: '1', alpha: '1' }));
     await assert.rejects(mergeLora({ baseDir: join(dir, 'lm'), loraFile: join(dir, 'lora.safetensors'), dest: join(dir, 'out'), strength: 1 }),
+      error => error.key === 'lora.mismatch');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A DiT LoRA names the tensors of dit/weights.safetensors themselves and says target: dit in its metadata.
+test('merges a DiT LoRA into a copy of the dit folder', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'frequenza-merge-'));
+  try {
+    const rows = 4, cols = 6, rank = 2, alpha = 2, strength = 1.5;
+    const weight = random(rows * cols, 0.5), other = random(5, 0.3);
+    const A = random(rank * cols, 0.2), B = random(rows * rank, 0.1);
+    const target = 'model.transformer.layers.2.mlp.down_proj.weight';
+    await mkdir(join(dir, 'dit', 'tokenizer'), { recursive: true });
+    await writeFile(join(dir, 'dit', 'weights.safetensors'), safetensors({
+      'model.silence_latents': { dtype: 'BF16', shape: [5], data: toBf16(other) },
+      [target]: { dtype: 'BF16', shape: [rows, cols], data: toBf16(weight) }
+    }));
+    await writeFile(join(dir, 'dit', 'config.json'), '{}');
+    await writeFile(join(dir, 'dit', 'tokenizer', 'tokenizer.json'), 'words');
+    await writeFile(join(dir, 'lora.safetensors'), safetensors({
+      [target + '.A']: { dtype: 'F32', shape: [rank, cols], data: A },
+      [target + '.B']: { dtype: 'F32', shape: [rows, rank], data: B }
+    }, { target: 'dit', rank: String(rank), alpha: String(alpha) }));
+
+    const result = await mergeLora({ baseDir: join(dir, 'dit'), file: 'weights.safetensors', loraFile: join(dir, 'lora.safetensors'), dest: join(dir, 'out'), strength });
+    assert.equal(result.matrices, 1);
+    assert.equal(await readFile(join(dir, 'out', 'config.json'), 'utf8'), '{}');
+    assert.equal(await readFile(join(dir, 'out', 'tokenizer', 'tokenizer.json'), 'utf8'), 'words');
+
+    const merged = await readFile(join(dir, 'out', 'weights.safetensors'));
+    const { json, start } = await readHeader(join(dir, 'out', 'weights.safetensors'));
+    const view = name => {
+      const [from, to] = json[name].data_offsets;
+      return new Uint16Array(Uint8Array.from(merged.subarray(start + from, start + to)).buffer);
+    };
+    assert.deepEqual([...view('model.silence_latents')], [...toBf16(other)], 'a tensor without a LoRA must not change');
+    const base = fromBf16(toBf16(weight)), expected = new Float32Array(rows * cols);
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      let sum = 0;
+      for (let k = 0; k < rank; k++) sum += B[i * rank + k] * A[k * cols + j];
+      expected[i * cols + j] = base[i * cols + j] + sum * (alpha / rank) * strength;
+    }
+    assert.deepEqual([...view(target)], [...toBf16(expected)]);
+    // the same file is not a language-model LoRA: merged into lm/model.safetensors it finds nothing to change
+    await mkdir(join(dir, 'lm'));
+    await writeFile(join(dir, 'lm', 'model.safetensors'), safetensors({ 'model.other.weight': { dtype: 'F32', shape: [2], data: new Float32Array(2) } }));
+    await assert.rejects(mergeLora({ baseDir: join(dir, 'lm'), loraFile: join(dir, 'lora.safetensors'), dest: join(dir, 'out2'), strength: 1 }),
       error => error.key === 'lora.mismatch');
   } finally {
     await rm(dir, { recursive: true, force: true });

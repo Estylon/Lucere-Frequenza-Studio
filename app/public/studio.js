@@ -921,6 +921,11 @@ const applyAdapter = byId('apply-adapter'), prepareAdapter = byId('prepare-adapt
 const autoTrigger = byId('auto-trigger');
 const loraFolder = byId('lora-folder');
 let loras = {}, adapterInUse = null, adapterNext = null, adaptersAvailable = true;
+// A LoRA for the DiT is a second choice, next to the one for the language model: the engine reads it at its start,
+// from a copy of the DiT with the LoRA merged in.
+const ditChooser = byId('choose-dit'), ditStrength = byId('dit-strength'), ditFeedback = byId('dit-result');
+const applyDit = byId('apply-dit'), prepareDit = byId('prepare-dit');
+let ditInUse = null, ditNext = null;
 // The engine loads LoRAs while it runs: one it can take, and the base model, need no restart.
 let liveLora = false, liveRank = 0;
 const appliesNow = name => liveLora && (!name || (loras[name] && loras[name].rank <= liveRank));
@@ -929,9 +934,25 @@ const inFolder = name => name.startsWith('dir:'), shownName = name => inFolder(n
 
 // Under the description: which LoRA the engine is running and whether its trigger word is being added.
 function showTriggerNote() {
-  const used = adapterInUse, line = byId('trigger-note');
-  line.hidden = !used?.trigger;
-  if (used?.trigger) line.textContent = t(used.auto === false ? 'lora.note.off' : 'lora.note.on', shownName(used.name), used.scale, used.trigger);
+  const used = adapterInUse, line = byId('trigger-note'), notes = [];
+  if (used?.trigger) notes.push(t(used.auto === false ? 'lora.note.off' : 'lora.note.on', shownName(used.name), used.scale, used.trigger));
+  if (ditInUse) notes.push(t('dit.note', shownName(ditInUse.name), ditInUse.scale));
+  line.hidden = !notes.length;
+  line.textContent = notes.join(' ');
+}
+function showDit() {
+  const label = choice => choice ? shownName(choice.name) + ' × ' + choice.scale : t('dit.base');
+  const lora = loras[ditChooser.value];
+  byId('dit-applied').textContent = adaptersAvailable ? t('lora.applied', label(ditInUse), label(ditNext)) : t('lora.unavailable');
+  byId('dit-help').hidden = !lora;
+  if (lora) byId('dit-help').textContent = t('dit.help', lora.rank, lora.mb);
+  ditChooser.options[0].textContent = t('dit.base.option');
+  for (const option of ditChooser.options) {
+    if (inFolder(option.value)) option.textContent = shownName(option.value) + ' · ' + t('lora.from-folder');
+  }
+  applyDit.textContent = t('lora.apply');
+  ditStrength.disabled = !ditChooser.value;
+  byId('dit-scale-label').textContent = ditChooser.value ? Number(ditStrength.value).toFixed(2) : '—';
 }
 function showScale() {
   const lora = loras[chooser.value];
@@ -955,36 +976,47 @@ function showApplied() {
 }
 chooser.onchange = () => { strength.value = 1; showScale(); };
 strength.oninput = showScale;
+ditChooser.onchange = () => { ditStrength.value = 1; showDit(); };
+ditStrength.oninput = showDit;
 async function loadAdapters(selected) {
   const data = await request('/studio/adapters');
   loras = data.loras || {};
   adapterInUse = data.current;
   adapterNext = data.next;
+  ditInUse = data.dit?.current || null;
+  ditNext = data.dit?.next || null;
   adaptersAvailable = data.available !== false;
   liveLora = Boolean(data.live);
   liveRank = data.maxRank || 0;
   loraFolder.value = data.folder || '';
   // imported LoRAs first, then the ones of the folder; lora-e2 before lora-e10
   const order = (a, b) => inFolder(a) - inFolder(b) || a.localeCompare(b, undefined, { numeric: true });
-  chooser.replaceChildren(new Option(t('lora.base.option'), ''), ...Object.keys(loras).sort(order).map(name => new Option(shownName(name), name)));
+  const names = kind => Object.keys(loras).filter(name => (loras[name].kind === 'dit') === (kind === 'dit')).sort(order);
+  chooser.replaceChildren(new Option(t('lora.base.option'), ''), ...names('lm').map(name => new Option(shownName(name), name)));
+  ditChooser.replaceChildren(new Option(t('dit.base.option'), ''), ...names('dit').map(name => new Option(shownName(name), name)));
   showTriggerNote();
-  chooser.value = selected ?? data.next?.name ?? '';
+  // a file just imported is selected in the list of its kind
+  const forDit = selected && loras[selected]?.kind === 'dit', forLm = selected && !forDit;
+  chooser.value = (forLm ? selected : data.next?.name) ?? '';
   autoTrigger.checked = (chooser.value && chooser.value === data.current?.name ? data.current.auto : data.next?.auto) !== false;
-  strength.value = selected ? 1 : data.next?.scale ?? 1;
+  strength.value = forLm ? 1 : data.next?.scale ?? 1;
+  ditChooser.value = (forDit ? selected : ditNext?.name) ?? '';
+  ditStrength.value = forDit ? 1 : ditNext?.scale ?? 1;
   showScale();
   showApplied();
-  applyAdapter.disabled = prepareAdapter.disabled = !adaptersAvailable;
+  showDit();
+  applyAdapter.disabled = prepareAdapter.disabled = applyDit.disabled = prepareDit.disabled = !adaptersAvailable;
   if (data.busy) feedback.textContent = t('lora.busy');
   else if (data.problem) feedback.textContent = t('lora.problem', data.problem);
 }
-async function adapterTask(task) {
-  applyAdapter.disabled = prepareAdapter.disabled = upload.disabled = chooser.disabled = true;
-  feedback.textContent = '';
+async function adapterTask(task, result = feedback) {
+  applyAdapter.disabled = prepareAdapter.disabled = applyDit.disabled = prepareDit.disabled = upload.disabled = chooser.disabled = ditChooser.disabled = true;
+  result.textContent = '';
   try { await task(); }
-  catch (error) { feedback.textContent = error.message; }
+  catch (error) { result.textContent = error.message; }
   finally {
-    upload.disabled = chooser.disabled = false;
-    applyAdapter.disabled = prepareAdapter.disabled = !adaptersAvailable;
+    upload.disabled = chooser.disabled = ditChooser.disabled = false;
+    applyAdapter.disabled = prepareAdapter.disabled = applyDit.disabled = prepareDit.disabled = !adaptersAvailable;
     upload.value = '';
   }
 }
@@ -1010,7 +1042,7 @@ autoTrigger.onchange = () => {
     feedback.textContent = t(autoTrigger.checked ? 'lora.trigger.on' : 'lora.trigger.off');
   });
 };
-request('/studio/adapters').then(data => { adapterInUse = data.current; showTriggerNote(); }).catch(() => {});
+request('/studio/adapters').then(data => { adapterInUse = data.current; ditInUse = data.dit?.current || null; showTriggerNote(); }).catch(() => {});
 upload.onchange = () => adapterTask(async () => {
   const file = upload.files[0];
   if (!file) return;
@@ -1055,6 +1087,81 @@ applyAdapter.onclick = () => {
     feedback.textContent = t('lora.done', what);
   });
 };
+// The DiT LoRA: the copy of the DiT is built when the choice is sent, and the engine starts on it.
+const ditChoice = () => JSON.stringify({ name: ditChooser.value, scale: Number(ditStrength.value) });
+prepareDit.onclick = () => adapterTask(async () => {
+  if (ditChooser.value) ditFeedback.textContent = t('dit.merging');
+  await sendAdapter('?dit', ditChoice(), 'application/json');
+  await loadAdapters();
+  ditFeedback.textContent = t('lora.saved');
+}, ditFeedback);
+applyDit.onclick = () => {
+  if (!confirm(t('lora.confirm'))) return;
+  adapterTask(async () => {
+    const what = ditChooser.value ? shownName(ditChooser.value) + ' × ' + Number(ditStrength.value).toFixed(2) : t('dit.base');
+    ditFeedback.textContent = ditChooser.value ? t('dit.merging') : t('lora.restarting');
+    await sendAdapter('?dit', ditChoice(), 'application/json');
+    ditFeedback.textContent = t('lora.restarting');
+    await sendAdapter('?restart', '{}', 'application/json');
+    await loadAdapters();
+    ditFeedback.textContent = t('lora.done', what);
+  }, ditFeedback);
+};
+
+// Convert audio: a file of the user's is sent to the studio, FFmpeg converts it, the browser saves the result.
+const convertFile = byId('convert-file'), convertFormat = byId('convert-format'), convertQuality = byId('convert-quality');
+const convertRun = byId('convert-run'), convertResult = byId('convert-result');
+let convertFormats = null;
+function showConvertQuality() {
+  const list = convertFormats?.[convertFormat.value] || [];
+  byId('convert-quality-row').hidden = !list.length;
+  convertQuality.replaceChildren(...list.map(value => new Option(t(convertFormat.value === 'wav' ? 'convert.bits' : 'convert.kbps', value), value)));
+}
+function showConverter() {
+  if (!convertFormats) return;
+  const names = Object.keys(convertFormats), chosen = convertFormat.value, quality = convertQuality.value;
+  convertFormat.replaceChildren(...names.map(name => new Option(t('convert.format.' + name), name)));
+  if (names.includes(chosen)) convertFormat.value = chosen;
+  showConvertQuality();
+  if (quality && [...convertQuality.options].some(option => option.value === quality)) convertQuality.value = quality;
+  convertRun.disabled = !names.length;
+  if (!names.length) convertResult.textContent = t('convert.ffmpeg');
+}
+convertFormat.onchange = showConvertQuality;
+byId('open-converter').onclick = async () => {
+  byId('converter').showModal();
+  if (convertFormats) return;
+  try {
+    convertFormats = (await request('/studio/convert')).formats || {};
+    showConverter();
+  } catch (error) { convertResult.textContent = error.message; }
+};
+byId('converter-close').onclick = () => byId('converter').close();
+convertRun.onclick = async () => {
+  const file = convertFile.files[0];
+  if (!file) { convertResult.textContent = t('convert.choose'); return; }
+  convertRun.disabled = true;
+  convertResult.textContent = t('convert.working');
+  try {
+    const query = new URLSearchParams({ format: convertFormat.value, quality: convertQuality.value });
+    const response = await fetch('/studio/convert?' + query, {
+      method: 'POST', headers: { 'X-Studio': 'convert', 'Content-Type': 'application/octet-stream', ...languageHeader() }, body: file
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || t('convert.error'));
+    const link = document.createElement('a');
+    link.href = '/studio/convert?' + new URLSearchParams({ get: result.id, download: file.name.replace(/\.[^.]+$/, '') });
+    link.download = '';
+    link.textContent = t('convert.save');
+    const size = result.bytes >= 1e6 ? (result.bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(result.bytes / 1e3)) + ' kB';
+    convertResult.replaceChildren(t('convert.done', size) + ' ', link);
+    link.click();
+  } catch (error) {
+    convertResult.textContent = error.message;
+  } finally {
+    convertRun.disabled = false;
+  }
+};
 
 // Language: fixed texts are translated by i18n.js; everything painted from here is painted again.
 const languagePicker = byId('language');
@@ -1070,6 +1177,8 @@ onLanguage(() => {
   showTriggerNote();
   showScale();
   showApplied();
+  showDit();
+  showConverter();
   workspace.relabel();
 });
 translatePage();

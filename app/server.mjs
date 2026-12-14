@@ -12,7 +12,7 @@ import { refuseRuntime } from './lora-runtime.mjs';
 import { join, resolve } from 'node:path';
 import { StudioLibrary, sessionIdPattern } from './library.mjs';
 import { workspaceRoute } from './workspace-routes.mjs';
-import { canTag, exportTagged } from './media.mjs';
+import { canTag, convertAudio, convertFormats, exportTagged, sendConverted } from './media.mjs';
 import { fail, localize, note, requestLanguage } from './messages.mjs';
 
 const { values } = parseArgs({
@@ -206,6 +206,21 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/studio/adapters') {
       return await adapters({ req, res, url, reply, readBytes, readJson, restart: restartEngine, options: values, engineInfo: () => studioStatus('en') });
+    }
+    if (url.pathname === '/studio/convert') {
+      // Convert audio: POST the file, then GET the result (?get=<id>&download=<name>); a plain GET lists the formats.
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(900_000)]);
+      if (req.method === 'GET' && url.searchParams.has('get')) {
+        const name = url.searchParams.get('download') || 'audio';
+        return await sendConverted({ id: url.searchParams.get('get'), res, disposition: format => exportDisposition(name, format), signal });
+      }
+      if (req.method === 'GET') return reply(res, 200, { formats: convertFormats() });
+      if (req.method !== 'POST' || req.headers['x-studio'] !== 'convert') throw fail('request.forbidden', 403);
+      return reply(res, 200, await convertAudio({
+        req, dir: library.directory, format: url.searchParams.get('format') || '', quality: url.searchParams.get('quality') || '', signal
+      }));
     }
     if (url.pathname.startsWith('/studio/') && await workspaceRoute({
       req, res, path: url.pathname, library, canTag, readJson, readBytes, reply

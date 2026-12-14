@@ -4,7 +4,7 @@
 
 Uno studio locale per scrivere, ascoltare ed esportare canzoni con [ACE Music](https://acemusic.ai/) V1 Flash, con il pulsante **Carica LoRA** per i LoRA fatti con [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
-Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, esportazioni con i metadati e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
+Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, esportazioni con i metadati, un convertitore audio e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
 
 È un progetto indipendente della comunità. Non è fatto né approvato da chi produce ACE Music e non contiene né il motore né il modello: l'installazione li scarica entrambi dalle fonti ufficiali.
 
@@ -12,9 +12,9 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 
 - Windows 10/11 a 64 bit
 - Una scheda grafica NVIDIA. Sviluppato e provato solo su Windows 11 con una RTX 4090 (24 GB). L'installazione scarica i pesi a precisione piena (BF16); con schede con meno memoria il motore potrebbe non starci
-- Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA va fuso in una copia del modello (vedi [Carica LoRA](#carica-lora))
+- Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA va fuso in una copia del modello, oppure circa 6 GB per un LoRA sul DiT (vedi [Carica LoRA](#carica-lora))
 - [Pinokio](https://pinokio.co/), oppure Node.js 22.13 o successivo. Lo studio in sé non richiede pacchetti npm né Python
-- Facoltativo: FFmpeg nel `PATH`, per scrivere artista, album e copertina negli MP3 e FLAC esportati
+- Facoltativo: FFmpeg nel `PATH`, per scrivere artista, album e copertina negli MP3 e FLAC esportati e per [convertire file audio](#converti-audio)
 
 ## Uso in Pinokio
 
@@ -54,9 +54,19 @@ Se hai già l'archivio del motore, esegui `node engine.mjs --archive "C:\percors
 - Scegli una traccia come **A** e un'altra come **B**, poi **Confronta A/B**: il lettore mantiene la posizione quando passi dall'una all'altra.
 - **Preset personali** salva la descrizione e le impostazioni musicali. I **Segnalibri** segnano i punti di un brano a cui tornare, o da cui rigenerare.
 
+## Converti audio
+
+**Converti audio**, accanto a Carica LoRA, trasforma un file audio del tuo computer in un altro formato: per esempio un FLAC in un MP3.
+
+1. Premi **Converti audio** e scegli il file (fino a 2 GB; qualsiasi cosa FFmpeg sappia leggere, compreso l'audio di un video).
+2. Scegli il formato e, dove c'è una scelta, la qualità: MP3 (320, 256, 192 o 128 kbps), FLAC, WAV (24 o 16 bit), M4A con AAC (256, 192 o 128 kbps), OGG Vorbis (256, 192 o 128 kbps), Opus (192, 128 o 96 kbps).
+3. Premi **Converti**. Il browser salva il nuovo file con il nome dell'originale e la nuova estensione.
+
+La conversione la fa FFmpeg sul tuo computer: deve essere nel `PATH` (oppure indicato dalla variabile `FREQUENZA_FFMPEG`); la finestra elenca solo i formati che il tuo FFmpeg sa scrivere. Niente viene mandato altrove e il motore non c'entra, quindi funziona anche mentre il motore si sta caricando o è spento. Titolo, artista e album vengono conservati; la copertina viene conservata in MP3 e FLAC. Lo studio tiene il file convertito nella sua cartella dei dati solo fino alla conversione successiva, o per quindici minuti, e converte un file alla volta.
+
 ## Carica LoRA
 
-Lo studio carica i LoRA sul modello di composizione di ACE Music V1 Flash: i file prodotti da [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), che usano il formato dei LoRA della comunità (tensori `<strato>/<modulo>/A` e `/B`, `rank` e `alpha` nei metadati). Un file pesa circa 120 MB a rank 32.
+Lo studio carica i LoRA sul modello di composizione di ACE Music V1 Flash: i file prodotti da [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), che usano il formato dei LoRA della comunità (tensori `<strato>/<modulo>/A` e `/B`, `rank` e `alpha` nei metadati). Un file pesa circa 120 MB a rank 32. I LoRA sul DiT hanno un elenco a parte nella stessa finestra: vedi [Un LoRA sul DiT](#un-lora-sul-dit-sperimentale).
 
 1. Premi **Carica LoRA**.
 2. Di' allo studio dove sono i tuoi LoRA, in uno di questi due modi:
@@ -91,6 +101,20 @@ In questi casi il pulsante dice **Applica e riavvia il motore** e lo studio fa q
 
 Lo studio tiene solo la copia in uso e cancella l'altra a ogni avvio. La fusione la fa lo studio stesso (`app/lora-merge.mjs`, solo Node) e dà gli stessi numeri, bit per bit, della formula di riferimento `W + B·A · alpha/rank · intensità` calcolata con PyTorch. Carica LoRA richiede il modello di composizione BF16 (`lm/model.safetensors`) e funziona quando è lo studio ad avviare il motore con la cartella standard dei modelli.
 
+### Un LoRA sul DiT (sperimentale)
+
+Il DiT è la parte del modello che trasforma in suono la composizione scritta dal modello di composizione. Lucere AFV1 Trainer può allenare un LoRA anche per lui (il training del DiT, segnato come sperimentale). Un file di questo tipo dichiara `target: dit` nei metadati e porta il nome dei tensori di `dit/weights.safetensors` che modifica (`<nome del tensore>.A` e `.B`); pesa circa 63 MB a rank 16 e non ha parola chiave.
+
+La finestra Carica LoRA mostra questi file in un secondo elenco, **LoRA sul DiT**, sotto quello del modello di composizione. Si importano, o si leggono dalla tua cartella, con gli stessi comandi.
+
+1. Scegli il file nell'elenco **LoRA sul DiT** e imposta l'intensità (1 è il LoRA così com'è stato allenato).
+2. Premi **Applica e riavvia il motore**. Lo studio costruisce una copia della cartella `dit` con il LoRA fuso dentro (circa 6 GB in `app/data/adapters`; da 5 a 13 secondi sulla nostra macchina) e riavvia il motore su quella (`serve --dit`). **Prepara per il prossimo avvio** costruisce la copia senza riavviare.
+3. Per tornare indietro scegli **DiT originale** e applica: la copia viene cancellata al riavvio.
+
+Il motore non ha modo di caricare un LoRA sul DiT mentre è acceso, quindi un altro LoRA sul DiT, o un'altra intensità, vuol dire sempre una nuova copia e un riavvio; fino a quel riavvio resta sul disco anche la copia precedente, perché il motore acceso la sta leggendo. I due tipi di LoRA sono indipendenti: un LoRA sul modello di composizione può essere in uso, ed essere cambiato subito, mentre il motore gira su un DiT con un LoRA.
+
+Che cosa è stato controllato, sull'unica macchina di prova: il file fuso è, bit per bit, quello che dà la formula di riferimento con PyTorch (i 151 tensori del LoRA cambiati, gli altri 852 intatti); il motore è partito sulla copia; la stessa richiesta con lo stesso seme ha dato la stessa composizione con un suono diverso, lo stesso audio quando è stata ripetuta, ed esattamente l'audio originale dopo il ritorno al DiT originale. Quanto si sente dipende dal LoRA: nelle prove del trainer l'effetto di un LoRA sul DiT è stato piccolo.
+
 ## API locale
 
 Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione, cronologia ed esportazione; per tutte le opzioni del motore vedi la [documentazione HTTP di ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/main/docs/API.md). I messaggi di errore sono in inglese, oppure in italiano con l'intestazione `X-Studio-Lang: it`.
@@ -108,8 +132,11 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /api/sessions/{id}/song` | Modifica di titolo e voto |
 | `POST /api/sessions/{id}/retake` | Un nuovo brano che conserva l'inizio fino a `seconds` |
 | `GET /studio/workspace` | Progetti, preset e progetto di ogni brano |
-| `GET /studio/adapters` | I LoRA, quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, e `live`: se una scelta viene applicata subito |
-| `POST /studio/adapters` | Importa, scegli, cartella dei LoRA, riavvia, parola chiave (intestazione `X-Studio: adapters`) |
+| `GET /studio/adapters` | I LoRA (ognuno con il suo `kind`, `lm` o `dit`), quello in uso, quello scelto per il prossimo avvio, la cartella dei LoRA, `live`: se una scelta viene applicata subito, e `dit`: il LoRA sul DiT in uso e quello per il prossimo avvio |
+| `POST /studio/adapters` | Importa, scegli, cartella dei LoRA, riavvia, parola chiave, LoRA sul DiT (intestazione `X-Studio: adapters`) |
+| `GET /studio/convert` | I formati che FFmpeg sa scrivere qui, ognuno con le sue scelte di qualità |
+| `POST /studio/convert?format=mp3&quality=320` | Converte il file audio mandato come corpo (intestazione `X-Studio: convert`); risponde con `id`, `format` e `bytes` |
+| `GET /studio/convert?get=ID&download=Nome` | Il file convertito, come download |
 
 ### JavaScript
 
@@ -130,6 +157,12 @@ const adapters = base + "/studio/adapters";
 const headers = { "X-Studio": "adapters", "Content-Type": "application/json" };
 const choice = await fetch(adapters, { method: "POST", headers, body: JSON.stringify({ name: "mio_lora", scale: 1 }) });
 if (!(await choice.json()).live) await fetch(adapters + "?restart", { method: "POST", headers, body: "{}" });
+
+// Converti un file audio (un File o un Blob) in MP3 a 320 kbps, poi leggi il risultato
+const sent = await fetch(base + "/studio/convert?format=mp3&quality=320", {
+  method: "POST", headers: { "X-Studio": "convert", "Content-Type": "application/octet-stream" }, body: file
+});
+const mp3 = await (await fetch(base + "/studio/convert?get=" + (await sent.json()).id)).blob();
 ```
 
 ### Python
@@ -152,6 +185,15 @@ print(post("/api/sessions", {"caption": "Solo piano, moonlit and calm", "duratio
 studio = {"X-Studio": "adapters"}
 if not post("/studio/adapters", {"name": "mio_lora", "scale": 1}, studio)["live"]:
     post("/studio/adapters?restart", {}, studio)
+
+# Converti un file audio in MP3 a 320 kbps, poi salva il risultato
+with open("brano.flac", "rb") as source:
+    request = Request(base + "/studio/convert?format=mp3&quality=320", data=source.read(), method="POST",
+                      headers={"X-Studio": "convert", "Content-Type": "application/octet-stream"})
+with urlopen(request) as response:
+    converted = json.load(response)["id"]
+with urlopen(base + "/studio/convert?get=" + converted) as response, open("brano.mp3", "wb") as target:
+    target.write(response.read())
 ```
 
 ### Curl
@@ -160,6 +202,10 @@ if not post("/studio/adapters", {"name": "mio_lora", "scale": 1}, studio)["live"
 curl http://127.0.0.1:8780/studio/status
 curl -H "Content-Type: application/json" -d '{"caption":"Instrumental cinematic strings","duration":30}' http://127.0.0.1:8780/api/sessions
 curl http://127.0.0.1:8780/api/sessions/ID/flac -o brano.flac
+
+# converti un file audio: mandalo, poi prendi il risultato con l'id della risposta
+curl -X POST -H "X-Studio: convert" -H "Content-Type: application/octet-stream" --data-binary @brano.flac "http://127.0.0.1:8780/studio/convert?format=mp3&quality=320"
+curl "http://127.0.0.1:8780/studio/convert?get=ID" -o brano.mp3
 
 # LoRA: elenco, importa un file, sceglilo a intensità 1 (la risposta ha "live": true quando è in uso da subito),
 # riavvia il motore (serve solo quando "live" è false)
@@ -172,6 +218,9 @@ curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"f
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"dir:mia_run/lora-e10","scale":1}' http://127.0.0.1:8780/studio/adapters
 # spegni (off) o riaccendi (on) la parola chiave automatica del LoRA in uso, senza riavvio
 curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?trigger=off"
+# un LoRA sul DiT ("" è il DiT originale): la copia del DiT viene costruita subito, il motore la usa dopo un riavvio
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{"name":"mio_lora_dit","scale":1}' "http://127.0.0.1:8780/studio/adapters?dit"
+curl -X POST -H "X-Studio: adapters" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:8780/studio/adapters?restart"
 ```
 
 In PowerShell usa `curl.exe` e fai attenzione alle virgolette nei corpi JSON.
@@ -183,7 +232,7 @@ cd app
 node --test
 ```
 
-I test coprono la fusione del LoRA su un piccolo modello inventato e i nomi dei LoRA letti da una cartella, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore.
+I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato e i nomi dei LoRA letti da una cartella, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg.
 
 ## Licenza e uso responsabile
 

@@ -170,6 +170,7 @@ export async function startEngine(options) {
   state.url = 'http://127.0.0.1:' + port;
   const args = ['serve', '--port', String(port), '--models', models, '--out', output];
   if (options.target) args.push('--target', options.target);
+  if (options.dit) args.push('--dit', options.dit);
   if (options.staged) args.push('--staged');
   // LoRA at run time (lora-runtime.mjs): the language model runs in the layered Python environment, where
   // vLLM finds the plugin; the plugin gets its two paths through the environment.

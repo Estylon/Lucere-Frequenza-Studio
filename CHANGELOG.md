@@ -37,6 +37,13 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
   are on the `new-features` branch until they have been. Of the song sheet, only the PDF itself was generated and
   looked at, outside the page.
 
+### Fixed
+- **"Engine error" with two studios, or two engine versions, on one computer.** For LoRAs loaded while the engine
+  runs, and for separating tracks, the studio used the most recent Python environment of the engine it found. With
+  another copy of the studio whose newer engine was still installing, that was an unfinished environment of another
+  engine: the engine then failed at start with `The C++ backend needs ...gguf`. The studio now takes only a finished
+  environment made for its own engine's version.
+
 ## 1.2.0 (2026-12-14)
 
 ### Added

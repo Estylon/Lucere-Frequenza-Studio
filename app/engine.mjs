@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
@@ -56,6 +56,16 @@ async function findEngine() {
   for (const file of search) {
     if (await fileExists(file)) return file;
   }
+}
+
+// The version of this studio's engine program ("0.1.2"), or '' when it cannot be asked.
+export async function engineVersion() {
+  const binary = await findEngine();
+  if (!binary) return '';
+  return new Promise(done => {
+    execFile(binary, ['--version'], { windowsHide: true, timeout: 20000 }, (error, stdout) =>
+      done(error ? '' : /\b(\d+\.\d+\.\d+[\w.+-]*)/.exec(String(stdout))?.[1] || ''));
+  });
 }
 
 function command(program, args, env = process.env) {

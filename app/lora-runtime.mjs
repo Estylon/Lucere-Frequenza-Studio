@@ -13,7 +13,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { appDir, engineDir } from './engine.mjs';
+import { appDir, engineDir, engineVersion } from './engine.mjs';
 
 const run = promisify(execFile);
 const windows = process.platform === 'win32';
@@ -31,22 +31,32 @@ const made = file => stat(file).then(item => item.mtimeMs, () => 0);
 const text = file => readFile(file, 'utf8').catch(() => '');
 let signature = '';   // which engine environment the layered one was built for
 
-// The Python environment the engine installed for itself: the most recent one, after an engine update.
+// The Python environment the engine installed for itself. The computer can hold several: an older engine's,
+// another studio's with a newer engine, one still being installed. Only finished ones count (the engine writes
+// "ready" last), and it must be the one made for this studio's engine version; among those, the most recent.
+// If no environment says which version it is for, the most recent finished one is used.
 export async function engineEnvironment() {
+  const version = await engineVersion().catch(() => '');
   const roots = [
     process.env.ACEMUSIC_RUNTIME_DIR,
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'acemusic', 'runtime'),
     join(engineDir, 'data', 'acemusic', 'runtime'),
     join(homedir(), '.local', 'share', 'acemusic', 'runtime')
   ].filter(Boolean);
-  let best;
+  let best, labelled = false;
   for (const root of roots) {
     for (const name of await readdir(root).catch(() => [])) {
       const venv = join(root, name, 'venv');
-      const time = await made(join(venv, 'pyvenv.cfg'));
-      if (time && (!best || time > best.time)) best = { venv, time };
+      const time = await made(join(root, name, 'ready'));
+      if (!time || !(await made(join(venv, 'pyvenv.cfg')))) continue;
+      const project = await readFile(join(root, name, 'project', 'pyproject.toml'), 'utf8').catch(() => '');
+      const madeFor = project.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+      if (madeFor) labelled = true;
+      const own = Boolean(version) && madeFor === version;
+      if (!best || (own && !best.own) || (own === best.own && time > best.time)) best = { venv, time, own };
     }
   }
+  if (best && version && labelled && !best.own) return undefined;   // another engine's: not this studio's to use
   return best?.venv;
 }
 

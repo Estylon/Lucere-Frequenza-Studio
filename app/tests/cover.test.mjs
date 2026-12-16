@@ -3,11 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canTag } from '../media.mjs';
-import { coverFacts, coverList, explained, listen, makeCover, memoryNeeded, readLyrics, removeCover, saveCover, scoreProblem, spokenCover, uploaded } from '../cover.mjs';
+import { chooseFolder, coverFacts, coverKit, coverList, explained, listen, makeCover, memoryNeeded, readLyrics, removeCover, saveCover, scoreProblem, spokenCover, spokenKit, take, uploaded } from '../cover.mjs';
+import { cutLoop, findListeners, roomFor, wavFile, writeLyrics, writeStyle } from '../listener.mjs';
 import { localize } from '../messages.mjs';
 import { arrange, lengthOf, movedKey, planOf } from '../public/cover.js';
 import * as kit from '../public/score.js';
@@ -35,9 +36,94 @@ test('what the trainer says about a song is said in the language of the reader, 
 });
 
 test('the memory asked for is that of the larger of the steps left', () => {
-  assert.equal(memoryNeeded(['lyrics', 'score'], 24), 8.5);
+  const compact = { bytes: 6_233_065_792, modelBytes: 4_683_072_192 }, from = { lyrics: compact, style: compact };
+  assert.equal(memoryNeeded(['lyrics', 'score'], 24, from), 8.5);
+  assert.equal(memoryNeeded(['style'], 24, from), 8.5);
   assert.equal(memoryNeeded(['score'], 24), 6.5);
-  assert.equal(memoryNeeded(['lyrics', 'score'], 8), 6.5);
+  assert.equal(roomFor(compact, 12).layers, 99);
+  assert.equal(roomFor(compact, 8).layers, 20);            // a smaller card keeps part of the model in the computer's memory
+  assert.equal(roomFor(compact, 6).layers, 4);
+  assert.ok(roomFor(compact, 6).needed < roomFor(compact, 8).needed && roomFor(compact, 8).needed < 8);
+});
+
+test('the models are found in a folder, each with its own projector', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'frequenza-models-')), put = async (...path) => {
+    await mkdir(join(dir, ...path.slice(0, -1)), { recursive: true });
+    await writeFile(join(dir, ...path), 'x');
+  };
+  const server = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
+  try {
+    assert.deepEqual(await findListeners(dir), { lyrics: null, style: null, server: null, corrected: false, whole: false });
+    await put('models', 'acestep-transcriber-Q4_K_M.gguf');
+    assert.equal((await findListeners(dir)).lyrics, null);                          // a model alone cannot listen
+    await put('models', 'acestep-transcriber-mmproj-Q8_0.gguf');
+    await put('models', 'acestep-captioner-mmproj-Q8_0.gguf');
+    const found = await findListeners(dir);
+    assert.equal(found.lyrics.projector, join(dir, 'models', 'acestep-transcriber-mmproj-Q8_0.gguf'));
+    assert.equal(found.style, null);
+    await put('other', 'ACEStep-Captioner.Q6.gguf');
+    await put('other', 'mmproj-model-f16.gguf');
+    await put('engine', server);
+    const all = await findListeners(dir);
+    assert.equal(all.style.model, join(dir, 'other', 'ACEStep-Captioner.Q6.gguf'));
+    assert.equal(all.server, join(dir, 'engine', server));
+    assert.equal(all.corrected, false);
+    await put('full', 'acestep-captioner', 'model-00001-of-00005.safetensors');
+    assert.equal((await findListeners(join(dir, 'full'))).whole, true);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('the folder of the models is chosen, refused when it holds none, and forgotten', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'frequenza-folder-')), models = join(dir, 'my models');
+  try {
+    await mkdir(join(models, 'acestep-captioner'), { recursive: true });
+    await assert.rejects(chooseFolder(dir, 'models'), /full path/);
+    await assert.rejects(chooseFolder(dir, join(dir, 'nowhere')), /not there/);
+    await assert.rejects(chooseFolder(dir, models), /Neither/);
+    await writeFile(join(models, 'acestep-captioner', 'model.safetensors'), 'x');
+    await assert.rejects(chooseFolder(dir, models), /GGUF/);
+    for (const name of ['acestep-captioner.gguf', 'acestep-captioner-mmproj.gguf']) await writeFile(join(models, name), 'x');
+    const facts = await chooseFolder(dir, '"' + models + '"');                      // as Windows copies a path
+    assert.equal(facts.folder, models);
+    assert.equal(typeof spokenKit('it', facts).reason, 'string');
+    assert.equal('missing' in spokenKit('en', facts), false);
+    assert.equal(facts.from.style.model, join(models, 'acestep-captioner.gguf'));
+    assert.deepEqual(await coverList(dir), []);
+    assert.equal((await chooseFolder(dir, '')).folder, '');
+    assert.equal((await coverKit(dir)).folder, '');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('a transcriber stuck on a passage is asked again, then its loop is cut', async () => {
+  const stuck = '# Lyrics\n[Verse]\nla one\n' + 'hook\nline\n'.repeat(9) + 'ho';
+  const asked = [], answering = answers => async (prompt, tokens, sampling) => { asked.push(sampling.temperature); return answers.shift(); };
+  assert.deepEqual(await writeLyrics(answering([{ text: 'words', cut: false }])), { text: 'words', notes: [] });
+  const again = await writeLyrics(answering([{ text: stuck, cut: true }, { text: stuck, cut: true }, { text: 'better', cut: false }]));
+  assert.equal(again.text, 'better');
+  assert.match(localize('en', explained(again.notes[0])), /started again/);
+  const cut = await writeLyrics(answering(Array.from({ length: 4 }, () => ({ text: stuck, cut: true }))));
+  assert.equal(cut.text, '# Lyrics\n[Verse]\nla one\nhook\nline\nhook\nline');
+  assert.match(localize('en', explained(cut.notes[0])), /were cut/);
+  assert.deepEqual(asked, [0, 0, 0.4, 0.7, 0, 0.4, 0.7, 1]);
+  const long = await writeLyrics(answering([{ text: 'one\ntwo\nthr', cut: true }]));
+  assert.equal(long.text, 'one\ntwo');
+  assert.match(localize('en', explained(long.notes[0])), /end is missing/);
+  assert.equal(cutLoop('a\n' + 'oh '.repeat(40)), 'a\noh oh');
+  assert.equal((await writeStyle(async () => ({ text: 'A slow\nballad. With a pia', cut: true }))).text, 'A slow ballad.');
+  await assert.rejects(writeStyle(async () => ({ text: ' ', cut: false })));
+  assert.equal(wavFile(Buffer.alloc(8)).length, 52);
+});
+
+test('what is heard goes in the cover: words again without their old notes, the description as a start', () => {
+  const cover = { lyrics: 'old', instrumental: false, notes: [explained('no words were heard'), 'kept'], caption: '' };
+  take.lyrics(cover, { text: '# Lyrics\n[Verse]\nnew', notes: [] });
+  assert.deepEqual([cover.lyrics, cover.instrumental, cover.notes], ['[Verse]\nnew', false, ['kept']]);
+  take.lyrics(cover, { text: '# Languages\nen\n# Lyrics\n[Intro]', notes: [] });
+  assert.deepEqual([cover.lyrics, cover.instrumental], ['', true]);
+  assert.match(localize('en', cover.notes[1]), /^No sung words/);
+  take.style(cover, { text: 'A slow ballad.', notes: [] });
+  assert.deepEqual([cover.caption, cover.described], ['A slow ballad.', 'A slow ballad.']);
+  assert.throws(() => take.score(cover, { text: 'K:C', notes: [] }), /cannot be used/);
 });
 
 test('a score is sent as it was heard unless it is moved', () => {
@@ -85,6 +171,7 @@ test('a cover is opened, corrected and removed', { skip: !canTag && 'FFmpeg is m
     assert.match(spokenCover('it', made).notes.join(), /arrangiamento/);
     assert.deepEqual((await readdir(join(dir, 'covers', made.id))).sort(), ['cover.json', 'song.flac']);
     await assert.rejects(listen({ dir, id: made.id, engine: {} }), /already has lyrics and score/);
+    await assert.rejects(listen({ dir, id: made.id, wanted: ['dance'], engine: {} }), /not valid/);
 
     await Promise.all([saveCover(dir, made.id, { caption: 'piano' }), saveCover(dir, made.id, { steps: -2, octave: 1 })]);
     const saved = await coverFacts(dir, made.id);

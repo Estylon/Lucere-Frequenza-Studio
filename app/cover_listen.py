@@ -1,17 +1,16 @@
-"""Listens to one song for a cover: writes down its lyrics and its score (cover.mjs starts this).
+"""Listens to one song for a cover and writes down its score (cover.mjs starts this).
 
-The two models that listen are the ones Lucere AFV1 Trainer uses for its own songs, where the trainer keeps them:
-the ACE-Step Transcriber for the words and SheetSage2-Refined for bars, chords and melody. This file runs with the
-trainer's Python and calls the trainer's own code; nothing in the trainer's folder is changed. The logs, which the
-trainer writes in its data folder, go in the cover's folder instead.
+The model that listens is the one Lucere AFV1 Trainer uses for its own songs, SheetSage2-Refined, where the trainer
+keeps it. This file runs with the trainer's Python and calls the trainer's own code; nothing in the trainer's folder
+is changed. The log, which the trainer writes in its data folder, goes in the cover's folder instead. The words and
+the description of a song are written by two other models, which need no Python (listener.mjs).
 
   python cover_listen.py --trainer DIR --check
-  python cover_listen.py --trainer DIR --folder DIR [--vram GB]      the folder holds song.flac
+  python cover_listen.py --trainer DIR --folder DIR      the folder holds song.flac, and song.lyrics.txt if known
 
-The lyrics come first: the score is refused when a song has words but no sung notes were told apart, and that can be
-known only from the words. A song.lyrics.txt or song.abc that is already there is kept, and that step is skipped.
-Progress goes to standard output, one JSON object a line. The program ends when its standard input closes, so it
-never outlives the studio, and the models it started end with it.
+The score is refused when a song has words but no sung notes were told apart, and that can be known only from the
+words. Progress goes to standard output, one JSON object a line. The program ends when its standard input closes, so
+it never outlives the studio, and the model it started ends with it.
 """
 import argparse, json, os, sys, threading, time
 from pathlib import Path
@@ -51,15 +50,13 @@ def main():
     options = argparse.ArgumentParser()
     options.add_argument('--trainer', required=True)
     options.add_argument('--folder')
-    options.add_argument('--vram', type=float, default=0)
     options.add_argument('--check', action='store_true')
     options = options.parse_args()
     sys.path.insert(0, str(Path(options.trainer).resolve()))
-    from backend import captioner, jobs, paths, scores
+    from backend import jobs, paths, scores
 
     if options.check:
-        say('check', lyrics=bool(captioner.available() and captioner.installed() and captioner.transcriber_present()),
-            score=bool(scores.installed()), training=[run['name'] for run in jobs.running()])
+        say('check', score=bool(scores.installed()), training=[run['name'] for run in jobs.running()])
         return
 
     # The studio's end of the line is kept on a handle of our own, and standard input becomes an empty one. The programs
@@ -75,18 +72,13 @@ def main():
             while os.read(line, 1):
                 pass
         finally:
-            captioner.stop()
             scores.stop()
             os._exit(1)
     threading.Thread(target=leave_with_the_studio, daemon=True).start()
 
     folder = Path(options.folder).resolve()
-    paths.DATA = folder                     # where the two modules write their logs
-    if not (folder / 'song.lyrics.txt').exists():
-        run('lyrics', captioner, lambda: captioner.start(folder, what='lyrics', vram_gb=options.vram))
-    if not (folder / 'song.abc').exists():
-        run('score', scores, lambda: scores.start(folder))
-    say('end')
+    paths.DATA = folder                     # where the module writes its log
+    run('score', scores, lambda: scores.start(folder))
     sys.stdout.flush()
     os._exit(0)                             # the thread above is still waiting on standard input
 

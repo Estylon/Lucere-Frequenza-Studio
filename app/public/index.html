@@ -356,7 +356,10 @@
       </div>
       <ul id="cover-notes" class="cover-notes" hidden></ul>
       <h3 data-i18n="cover.step.check">1 · Check lyrics and score</h3>
-      <label class="field" data-i18n="lyrics.label">Lyrics<textarea id="cover-lyrics" rows="9" maxlength="16000" spellcheck="false" placeholder="[Verse]&#10;…"></textarea></label>
+      <div class="cover-field">
+        <div class="field-head"><label for="cover-lyrics" data-i18n="lyrics.label">Lyrics</label><button type="button" class="secondary" id="cover-hear-lyrics" data-i18n="cover.hear.lyrics">Write them by listening</button></div>
+        <textarea id="cover-lyrics" rows="9" maxlength="16000" spellcheck="false" placeholder="[Verse]&#10;…"></textarea>
+      </div>
       <label class="check" data-i18n="cover.instrumental"><input type="checkbox" id="cover-instrumental"> It is instrumental: nobody sings</label>
       <div id="cover-score" hidden>
         <div class="field-head"><span class="master-label" data-i18n="fold.score">Score</span><span id="cover-score-facts"></span></div>
@@ -369,7 +372,11 @@
         </div>
       </div>
       <h3 data-i18n="cover.step.style">2 · Describe the new style</h3>
-      <label class="field" data-i18n="cover.caption">Description<textarea id="cover-caption" rows="4" maxlength="1500" placeholder="E.g. Intimate piano and strings ballad, warm male vocal, soft felt piano, cello and violins, close and dry recording" data-i18n-attr="placeholder:cover.caption.placeholder"></textarea></label>
+      <div class="cover-field">
+        <div class="field-head"><label for="cover-caption" data-i18n="cover.caption">Description</label><button type="button" class="secondary" id="cover-hear-style" data-i18n="cover.hear.style">Describe the original</button></div>
+        <textarea id="cover-caption" rows="4" maxlength="1500" placeholder="E.g. Intimate piano and strings ballad, warm male vocal, soft felt piano, cello and violins, close and dry recording" data-i18n-attr="placeholder:cover.caption.placeholder"></textarea>
+      </div>
+      <p class="cover-described" id="cover-described" hidden data-i18n="cover.described">This is the description of the original: left as it is, the cover will try to sound like the song it starts from. Change genre, voice and instruments to take it to another style, and remove tempo and key if they are there: they come from the score.</p>
       <p class="master-about" data-i18n="cover.caption.about">Write only how the cover should sound: genre, voice, instruments, mood. Do not name the sound of the original. Tempo and key come from the score.</p>
       <div class="cover-lora"><p id="cover-lora"></p><button type="button" class="secondary" id="cover-lora-open">LoRA</button></div>
       <h3 data-i18n="cover.step.generate">3 · Generate</h3>
@@ -381,6 +388,14 @@
       <div class="actions cover-go"><button class="primary" id="cover-generate" type="button" disabled data-i18n="cover.generate">Generate the cover</button><button class="secondary" id="cover-compose" type="button" data-i18n="score.reuse">Use in the composition</button></div>
       <p class="master-about" data-i18n="cover.rights">If the song is not yours, publishing the cover needs the permission of whoever holds its rights.</p>
     </section>
+    <details class="cover-models" id="cover-models">
+      <summary data-i18n="cover.models">Models that listen</summary>
+      <ul id="cover-models-list"></ul>
+      <label class="field" data-i18n="cover.folder">Folder of the models<input id="cover-folder" maxlength="500" spellcheck="false" placeholder="e.g. D:\Lucere AFV1 Trainer" data-i18n-attr="placeholder:cover.folder.placeholder"></label>
+      <div class="actions"><button type="button" class="secondary" id="cover-folder-save" data-i18n="cover.folder.use">Use this folder</button><button type="button" class="quiet" id="cover-folder-auto" hidden data-i18n="cover.folder.auto">Go back to the one the studio found</button></div>
+      <p class="master-about" data-i18n="cover.models.about">Write here the folder of Lucere AFV1 Trainer, which has everything, or a folder with the models ACE-Step Transcriber (lyrics) and Captioner (description) in GGUF format, each with its “mmproj” file. They run in llama-server: the studio uses the trainer’s, which has the audio corrections these models need; without the trainer it uses the one it finds in this folder, and the texts come out less exact. Name only folders you trust. The score is always written by the trainer.</p>
+      <p class="form-message" id="cover-folder-feedback" role="status" hidden></p>
+    </details>
     <p id="cover-feedback" class="form-message" role="status" hidden></p>
     <audio id="cover-audio" preload="metadata"></audio>
   </dialog>

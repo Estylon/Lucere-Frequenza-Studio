@@ -1,9 +1,10 @@
 // Cover: the same song, its words and its tune, played in another style.
 //
 // Flash is not given the original recording: it cannot listen. It is given what a musician would be given, the
-// words and the score, and a description of the new style. This file gets those two things out of a recording
-// (cover_listen.py, with the two models Lucere AFV1 Trainer already has on this computer) and keeps them, so that
-// the page can show them, correct them and send them to the engine as an ordinary song with a score to follow.
+// words and the score, and a description of the new style. This file gets the words (listener.mjs) and the score
+// (cover_listen.py, with the model of Lucere AFV1 Trainer) out of a recording and, if asked, a description of how the
+// original sounds to start the new one from. It keeps them, so that the page can show them, correct them and send
+// them to the engine as an ordinary song with a score to follow.
 //
 // The listening needs the graphics card. When the music engine leaves too little memory, it is switched off for
 // the time the listening takes and switched on again afterwards (the server lends the two functions).
@@ -14,11 +15,12 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { appDir } from './engine.mjs';
+import { findListeners, hear, roomFor } from './listener.mjs';
 import { fail, localize, note } from './messages.mjs';
 import { parseScore, secondsPerUnit, totalLength } from './public/score.js';
 
@@ -36,12 +38,25 @@ const folderOf = (dir, id) => {
   return join(root(dir), id);
 };
 
-// ---- the trainer, where the two models are ----
-// Its folder: the one named in LUCERE_TRAINER_DIR, the one whose LoRAs the studio already reads (chosen in the LoRA
-// window), or one called like the trainer next to the studio's folder or a few levels above it.
+// ---- where the models are ----
+const isFile = path => stat(path).then(item => item.isFile(), () => false);
+const isFolder = path => stat(path).then(item => item.isDirectory(), () => false);
+const isTrainer = async place => await isFile(join(place, 'backend', 'scores.py')) && await isFile(join(place, 'backend', 'captioner.py'));
+const trainerPython = dir => windows ? join(dir, '.venv', 'Scripts', 'python.exe') : join(dir, '.venv', 'bin', 'python');
+
+// The folder the person named in the Cover window, or ''.
+const folderFile = dir => join(root(dir), 'folder.json');
+async function chosenFolder(dir) {
+  try {
+    const { folder } = JSON.parse(await readFile(folderFile(dir), 'utf8'));
+    return typeof folder === 'string' ? folder : '';
+  } catch { return ''; }
+}
+// The trainer: the folder named by the person, the one in LUCERE_TRAINER_DIR, the one whose LoRAs the studio already
+// reads (chosen in the LoRA window), or one called like the trainer next to the studio's folder or a few levels above it.
 const trainerName = /^lucere[ _-]?afv1[ _-]?trainer(-main)?$/i;
-async function trainerDir() {
-  const places = [process.env.LUCERE_TRAINER_DIR];
+async function trainerDir(chosen) {
+  const places = [chosen, process.env.LUCERE_TRAINER_DIR];
   try {
     const { folder } = JSON.parse(await readFile(join(appDir, 'data', 'adapters', 'folder.json'), 'utf8'));
     if (typeof folder === 'string' && folder) places.push(resolve(folder, '..', '..'));
@@ -50,36 +65,67 @@ async function trainerDir() {
     const names = await readdir(up).catch(() => []);
     places.push(...names.filter(name => trainerName.test(name)).map(name => join(up, name)));
   }
-  for (const place of places.filter(Boolean)) {
-    if (await stat(join(place, 'backend', 'scores.py')).then(item => item.isFile(), () => false)) return place;
-  }
+  for (const place of places.filter(Boolean)) if (await isTrainer(place)) return place;
   return null;
 }
-const trainerPython = dir => windows ? join(dir, '.venv', 'Scripts', 'python.exe') : join(dir, '.venv', 'bin', 'python');
+// Where a folder keeps the two models that write: the trainer has its own place for them.
+const modelsIn = async place => findListeners(await isTrainer(place) ? join(place, 'vendor', 'captioner') : place);
 
-// What can be listened to here: { trainer, lyrics, score, training, reason }; training: the trainings in progress.
+// What can be listened to here: { folder: the one the person named, trainer, lyrics, style, score: can each be
+// written?, from: the files for lyrics and style and the program that runs them, training: the trainings in progress,
+// missing: why each of the three cannot be written, reason: what the page says is missing for the words and the score }.
 // Asked again after a minute until all is there, and always with `now`.
 let kit = null;
-export async function coverKit(now = false) {
-  if (!now && kit && (kit.ready || Date.now() - kit.time < 60_000)) return kit.facts;
-  const dir = await trainerDir();
-  const facts = { trainer: dir, lyrics: false, score: false, training: [], reason: '' };
-  if (!dir) facts.reason = note('covers.no-trainer');
+export async function coverKit(dir, now = false) {
+  if (!now && kit?.dir === dir && (kit.ready || Date.now() - kit.time < 60_000)) return kit.facts;
+  const folder = await chosenFolder(dir), trainer = await trainerDir(folder);
+  const named = folder ? await modelsIn(folder) : null;
+  const usual = trainer && trainer !== folder ? await modelsIn(trainer) : null;
+  const from = {}, missing = {};
+  for (const step of ['lyrics', 'style']) from[step] = named?.[step] || usual?.[step] || null;
+  // the corrected program if there is one, wherever it is (listener.mjs says why), else any
+  const program = [named, usual].find(found => found?.corrected) || [named, usual].find(found => found?.server);
+  from.server = program?.server || null;
+  from.corrected = Boolean(program?.corrected);
+  if (!from.lyrics) missing.lyrics = note('covers.no-transcriber');
+  if (!from.style) missing.style = note('covers.no-captioner');
+  if (!from.server) for (const step of ['lyrics', 'style']) missing[step] ||= note('covers.no-server');
+  let training = [];
+  if (!trainer) missing.score = note('covers.no-trainer');
   else {
     try {
-      const { stdout } = await promisify(execFile)(trainerPython(dir), [script, '--trainer', dir, '--check'], { windowsHide: true, timeout: 30_000 });
+      const { stdout } = await promisify(execFile)(trainerPython(trainer), [script, '--trainer', trainer, '--check'], { windowsHide: true, timeout: 30_000 });
       const said = JSON.parse(stdout.trim().split('\n').pop());
-      facts.lyrics = said.lyrics === true;
-      facts.score = said.score === true;
-      facts.training = Array.isArray(said.training) ? said.training : [];
-      if (!facts.lyrics || !facts.score) facts.reason = note(facts.score ? 'covers.no-transcriber' : facts.lyrics ? 'covers.no-transcription' : 'covers.no-models');
+      if (said.score !== true) missing.score = note('covers.no-transcription');
+      if (Array.isArray(said.training)) training = said.training;
     } catch (error) {
       console.error('Cover:', error.message);
-      facts.reason = note('covers.trainer-silent');
+      missing.score = note('covers.trainer-silent');
     }
   }
-  kit = { time: Date.now(), ready: facts.lyrics && facts.score, facts };
+  const reason = [missing.score, missing.lyrics].filter(Boolean);
+  if (folder && !await isFolder(folder)) reason.unshift(note('covers.folder-gone', folder));
+  const facts = { folder, trainer, lyrics: !missing.lyrics, style: !missing.style, score: !missing.score, training, reason, missing, from };
+  kit = { dir, time: Date.now(), ready: facts.lyrics && facts.style && facts.score, facts };
   return facts;
+}
+
+// Names the folder of the models, or with '' goes back to the one the studio finds by itself.
+export async function chooseFolder(dir, named) {
+  if (typeof named !== 'string' || named.length > 500) throw fail('covers.folder-invalid');
+  if (job) throw fail('covers.folder-busy', 409);
+  const folder = named.trim().replace(/^"(.*)"$/, '$1').trim();
+  if (!folder) await rm(folderFile(dir), { force: true });
+  else {
+    if (!isAbsolute(folder)) throw fail('covers.folder-path');
+    if (!await isFolder(folder)) throw fail('covers.folder-missing', 422, folder);
+    const found = await modelsIn(folder);
+    if (!found.lyrics && !found.style && !await isTrainer(folder)) throw found.whole ? fail('covers.folder-whole', 422) : fail('covers.folder-empty', 422);
+    await mkdir(root(dir), { recursive: true });
+    await writeFile(folderFile(dir), JSON.stringify({ folder }));
+  }
+  kit = null;
+  return coverKit(dir, true);
 }
 
 // Graphics memory, in GB: { free, total }, or null where nvidia-smi does not answer.
@@ -90,9 +136,9 @@ export async function graphicsMemory() {
     return Number.isFinite(free) && Number.isFinite(total) ? { free, total } : null;
   } catch { return null; }
 }
-// What the two models need free, as the trainer measured it (captioner.py TIERS, scores.py NEEDED_GB).
-export const memoryNeeded = (steps, total) => Math.max(0,
-  steps.includes('lyrics') ? (total >= 11 ? 8.5 : total >= 7.5 ? 6.2 : 3.8) : 0, steps.includes('score') ? 6.5 : 0);
+// What the steps need free: the models are loaded one at a time, so it is the largest of them. For the score it is what
+// the trainer measured (scores.py NEEDED_GB).
+export const memoryNeeded = (steps, total, from = {}) => Math.max(0, ...steps.map(step => step === 'score' ? 6.5 : roomFor(from[step], total).needed));
 
 // ---- the texts ----
 // The transcriber's file: "# Languages", the language, "# Lyrics", the words in sections. Only the words are for
@@ -115,18 +161,22 @@ export function readLyrics(raw) {
   return { text: sung ? text : '', instrumental: Boolean(text) && !sung, trimmed };
 }
 
-// What the trainer can say about one song, as texts of the studio; anything else is shown as the trainer says it.
+// What the trainer, or listener.mjs, can say about one song, as texts of the studio; anything else is shown as it is said.
 const translations = [
   [/^no words were heard/, 'covers.heard-no-words'],
   [/^longer than the transcriber can write/, 'covers.heard-too-long'],
   [/stuck.*asked again/, 'covers.heard-again'],
   [/stuck.*cut where/, 'covers.heard-cut'],
+  [/^common llama\.cpp/, 'covers.heard-common'],
   [/^no chords were heard/, 'covers.heard-no-chords'],
   [/^the voice was not told apart/, 'covers.heard-no-voice'],
   [/^the score came out unusable/, 'covers.heard-unusable'],
   [/^Not enough free graphics memory/, 'covers.heard-no-memory'],
+  [/^the model wrote nothing/, 'covers.heard-nothing'],
+  [/^the engine of the model|^the model did not finish/, 'covers.heard-engine'],
   [/out of memory/i, 'covers.heard-full']
 ];
+const aboutWords = [...translations.slice(0, 5).map(([, key]) => key), 'covers.trimmed'];
 export function explained(text) {
   const key = translations.find(([pattern]) => pattern.test(text))?.[1];
   return key ? note(key) : text;
@@ -134,7 +184,7 @@ export function explained(text) {
 // What a cover or the listening says, in the reader's language: a note, plain text, or a list of them.
 const said = (lang, value) => Array.isArray(value) ? value.map(item => localize(lang, item)).join(' ') : localize(lang, value);
 export const spokenCover = (lang, cover) => ({ ...cover, notes: (cover.notes || []).map(item => localize(lang, item)) });
-export const spokenKit = (lang, kit) => ({ ...kit, reason: said(lang, kit.reason) });
+export const spokenKit = (lang, { missing, ...facts }) => ({ ...facts, reason: said(lang, facts.reason) });
 
 // Why a score cannot be followed (the key of a message), or '' when it can.
 export function scoreProblem(text) {
@@ -150,6 +200,8 @@ function scoreSeconds(text) {
   const score = parseScore(text);
   return score.bars.length ? totalLength(score) * secondsPerUnit(score) : 0;
 }
+
+const trimmedNote = note('covers.trimmed');
 
 // ---- the covers ----
 async function readCover(dir, id) {
@@ -216,7 +268,7 @@ export async function makeCover({ dir, title, from = 'file', lyrics = '', instru
     const cover = {
       id, title: String(title || '').trim().slice(0, textLimits.title) || 'Untitled', from, seconds, made: Date.now(),
       lyrics: known.text, instrumental: Boolean(instrumental) && !known.text, score: String(score).trim().slice(0, textLimits.score),
-      notes: known.trimmed ? [trimmedNote] : [], caption: '', steps: 0, octave: 0
+      notes: known.trimmed ? [trimmedNote] : [], caption: '', described: '', steps: 0, octave: 0
     };
     if (cover.score) cover.heard = scoreSeconds(cover.score);
     await writeFile(join(folder, 'cover.json'), JSON.stringify(cover, null, 1));
@@ -226,8 +278,6 @@ export async function makeCover({ dir, title, from = 'file', lyrics = '', instru
     throw error;
   }
 }
-const trimmedNote = note('covers.trimmed');
-
 // For fetchSource: the body of a request, up to the limit.
 export const uploaded = req => (file, signal) => {
   let size = 0;
@@ -268,7 +318,8 @@ export async function removeCover(dir, id) {
 }
 
 // ---- the listening, one song at a time ----
-let job = null;          // { id, stage, steps, started, child, stopped, holds }
+const order = ['lyrics', 'style', 'score'];      // the words first: they tell the score writer whether somebody sings
+let job = null;          // { id, stage, steps: those still to do, started, stop, stopped, holds }
 let failed = null;       // { id, error } of the last listening that did not work
 export const coverJob = (id, lang = 'en') => ({
   busy: job?.id || null,
@@ -280,27 +331,30 @@ export const holdsEngine = () => Boolean(job?.holds);
 
 const pause = ms => new Promise(done => setTimeout(done, ms));
 
-// Starts listening and answers at once. `engine` is what the server lends:
+// Starts listening and answers at once. `wanted` are the things to write, among 'lyrics', 'style' and 'score', also over
+// what is already there; without it, the words and the score that are missing. `engine` is what the server lends:
 //   { on(): is the engine it manages running?, busy(): is a song being made?, off(), back() }
-export async function listen({ dir, id, engine }) {
+export async function listen({ dir, id, wanted, engine }) {
+  if (wanted !== undefined && !(Array.isArray(wanted) && wanted.length && wanted.every(step => order.includes(step)))) throw fail('covers.steps-invalid');
   const cover = await readCover(dir, id);
   if (job) throw job.id === id ? fail('covers.listening', 409) : fail('covers.listening-other', 409);
-  const facts = await coverKit(true);
-  const steps = [!cover.lyrics && !cover.instrumental && 'lyrics', !cover.score && 'score'].filter(Boolean);
+  const facts = await coverKit(dir, true);
+  const steps = wanted ? order.filter(step => wanted.includes(step)) : [!cover.lyrics && !cover.instrumental && 'lyrics', !cover.score && 'score'].filter(Boolean);
   if (!steps.length) throw fail('covers.complete', 409);
-  if (steps.some(step => !facts[step])) throw facts.reason ? fail(facts.reason.key, 503) : fail('covers.no-models', 503);
+  const lacking = facts.missing[steps.find(step => !facts[step])];
+  if (lacking) throw fail(lacking.key, 503, ...lacking.args);
   // A training holds the same card for hours: a second program on it could make it run out of memory and fail.
   if (facts.training.length) throw fail('covers.training', 409, facts.training.join(', '));
   if (job) throw fail('covers.listening-other', 409);
-  const mine = job = { id, stage: 'memory', steps, started: Date.now(), child: null, stopped: false, holds: false };
+  const mine = job = { id, stage: 'memory', steps, started: Date.now(), stop: null, stopped: false, holds: false };
   failed = null;
   try {
-    const memory = await graphicsMemory(), needed = memoryNeeded(steps, memory?.total || 0);
+    const memory = await graphicsMemory(), needed = memoryNeeded(steps, memory?.total || 0, facts.from);
     if (!memory) throw fail('covers.no-nvidia', 503);
     const short = memory.free < needed;
     if (short && !engine.on()) throw shortage(needed, memory.free);
     if (short && await engine.busy()) throw fail('covers.engine-busy', 409);
-    void work({ dir, cover, mine, engine, short, needed, total: memory.total });
+    void work({ dir, mine, engine, facts, short, needed, total: memory.total });
   } catch (error) {
     if (job === mine) job = null;
     throw error;
@@ -308,7 +362,34 @@ export async function listen({ dir, id, engine }) {
 }
 const shortage = (needed, free) => fail('covers.shortage', 409, needed, Math.round(free * 10) / 10);
 
-async function work({ dir, cover, mine, engine, short, needed, total }) {
+const allNotes = (cover, notes) => {
+  cover.notes = [...new Set([...cover.notes || [], ...notes].map(item => JSON.stringify(item)))].map(item => JSON.parse(item));
+};
+// How what was heard goes in a cover. Notes about words that are being written again go away with them.
+export const take = {
+  lyrics(cover, { text, notes }) {
+    const read = readLyrics(text), said = notes.map(explained);
+    if (read.trimmed) said.push(trimmedNote);
+    if (!read.text) said.push(note('covers.heard-no-words'));
+    Object.assign(cover, { lyrics: read.text.slice(0, textLimits.lyrics), instrumental: !read.text });
+    cover.notes = (cover.notes || []).filter(item => !aboutWords.includes(item.key));
+    allNotes(cover, said);
+  },
+  // `described` is kept so that the page can tell whether the description is still that of the original
+  style(cover, { text, notes }) {
+    cover.caption = cover.described = text.slice(0, textLimits.caption).trim();
+    allNotes(cover, notes.map(explained));
+  },
+  score(cover, { text, notes }) {
+    const score = text.replace(/\r\n?/g, '\n').trim().slice(0, textLimits.score), wrong = scoreProblem(score);
+    if (wrong) throw fail(wrong, 422);
+    Object.assign(cover, { score, heard: scoreSeconds(score) });
+    allNotes(cover, notes.map(explained));
+  }
+};
+const problemWith = { lyrics: 'covers.problem-lyrics', style: 'covers.problem-style', score: 'covers.problem-score' };
+
+async function work({ dir, mine, engine, facts, short, needed, total }) {
   const { id } = mine, folder = folderOf(dir, id);
   const problems = [];
   try {
@@ -325,33 +406,27 @@ async function work({ dir, cover, mine, engine, short, needed, total }) {
       if (!mine.stopped && memory && memory.free < needed) throw shortage(needed, memory.free);
     }
     if (mine.stopped) return;
-    // What was already there is not asked again; what is asked must not find an old file in its place.
-    const files = { lyrics: join(folder, 'song.lyrics.txt'), score: join(folder, 'song.abc') };
-    for (const step of Object.keys(files)) await rm(files[step], { force: true });
-    if (cover.instrumental || cover.lyrics) await writeFile(files.lyrics, '# Lyrics\n' + (cover.lyrics || '[Instrumental]') + '\n');
-    if (cover.score) await writeFile(files.score, cover.score + '\n');
-    await runListener({
-      folder, total, hold: child => { mine.child = child; },
-      async heard(line) {
-        if (line.t === 'step') mine.stage = line.step + (line.loading ? ':loading' : '');
-        if (line.t === 'failed') problems.push(explained(line.error));
-        if (line.t !== 'written') return;
-        const raw = await readFile(files[line.step], 'utf8'), notes = line.notes.map(explained);
-        const wrong = line.step === 'score' && scoreProblem(raw);
-        if (wrong) return void problems.push(note(wrong));
-        await changeCover(dir, id, cover => {
-          if (line.step === 'lyrics') {
-            const read = readLyrics(raw);
-            Object.assign(cover, { lyrics: read.text.slice(0, textLimits.lyrics), instrumental: read.instrumental });
-            if (read.trimmed) notes.push(trimmedNote);
-          } else {
-            cover.score = raw.replace(/\r\n?/g, '\n').trim().slice(0, textLimits.score);
-            cover.heard = scoreSeconds(cover.score);
-          }
-          cover.notes = [...new Set([...cover.notes || [], ...notes].map(item => JSON.stringify(item)))].map(item => JSON.parse(item));
-        });
+    for (const step of [...mine.steps]) {
+      if (mine.stopped) return;
+      mine.stage = step + ':loading';
+      try {
+        if (step === 'score') await writeScore({ dir, folder, mine, trainer: facts.trainer });
+        else {
+          const files = facts.from[step];
+          const heard = await hear({
+            step, files, song: join(folder, 'song.flac'), server: facts.from.server, layers: roomFor(files, total).layers, log: join(folder, 'listen.log'),
+            hold: stop => { mine.stop = stop; }, loaded: () => { mine.stage = step; }
+          });
+          if (!facts.from.corrected) heard.notes.push('common llama.cpp');
+          if (!mine.stopped) await changeCover(dir, id, cover => { take[step](cover, heard); });
+        }
+      } catch (error) {
+        if (mine.stopped) return;
+        if (!error.status) console.error('Cover:', error.message);
+        problems.push(note(problemWith[step], error.key ? note(error.key, ...error.args) : explained(error.message)));
       }
-    });
+      mine.steps = mine.steps.filter(other => other !== step);
+    }
     if (!mine.stopped && problems.length) failed = { id, error: problems };
   } catch (error) {
     if (!mine.stopped) {
@@ -368,35 +443,45 @@ async function work({ dir, cover, mine, engine, short, needed, total }) {
   }
 }
 
-async function runListener({ folder, total, hold, heard }) {
-  const trainer = (await coverKit()).trainer;
-  const child = spawn(trainerPython(trainer), ['-u', script, '--trainer', trainer, '--folder', folder, '--vram', String(total)], {
+// The score: the trainer's own program, run with the trainer's Python. It finds the words beside the song.
+async function writeScore({ dir, folder, mine, trainer }) {
+  const cover = await readCover(dir, mine.id), file = join(folder, 'song.abc'), words = join(folder, 'song.lyrics.txt');
+  await rm(file, { force: true });
+  await rm(words, { force: true });
+  if (cover.instrumental || cover.lyrics) await writeFile(words, '# Lyrics\n' + (cover.lyrics || '[Instrumental]') + '\n');
+  const child = spawn(trainerPython(trainer), ['-u', script, '--trainer', trainer, '--folder', folder], {
     cwd: folder, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }
   });
-  hold(child);
+  // It ends by itself when its input closes, with the model it started; if it does not, it is stopped.
+  mine.stop = () => {
+    child.stdin.end();
+    setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); }, 4000).unref();
+  };
+  if (mine.stopped) mine.stop();
   child.stdin.on('error', () => {});
-  let text = '', ended = false;
+  let text = '', last = null;
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', part => { text = (text + part).slice(-2000); });
   const closed = new Promise((done, reject) => { child.once('error', reject); child.once('close', done); });
   closed.catch(() => {});
   for await (const line of createInterface({ input: child.stdout })) {
-    let message;
-    try { message = JSON.parse(line); } catch { continue; }
-    if (message.t === 'end') ended = true;
-    await heard(message);
+    let said;
+    try { said = JSON.parse(line); } catch { continue; }
+    if (said.t === 'step') mine.stage = 'score' + (said.loading ? ':loading' : '');
+    else last = said;
   }
   await closed;
-  if (!ended) throw new Error(text.trim().split('\n').pop() || 'the listening program closed by itself');
+  if (mine.stopped) return;
+  if (last?.t === 'failed') throw new Error(last.error);
+  if (last?.t !== 'written') throw new Error(text.trim().split('\n').pop() || 'the listening program closed by itself');
+  const raw = await readFile(file, 'utf8');
+  await changeCover(dir, mine.id, cover => { take.score(cover, { text: raw, notes: last.notes }); });
 }
 
-// The listening program ends by itself when its input closes, with the models it started; if it does not, it is stopped.
 export function cancelListening(id) {
   if (!job || (id && job.id !== id)) return false;
-  const { child } = job;
   job.stopped = true;
-  child?.stdin.end();
-  if (child) setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); }, 4000).unref();
+  job.stop?.();
   return true;
 }
 

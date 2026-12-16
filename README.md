@@ -141,14 +141,28 @@ Flash follows the key, the chords and slow melodies; on fast notes it is less ex
 
 Flash cannot listen to a recording. So the studio does what a musician would: it writes down the words and the score of the song, and gives Flash those two things together with a description of the new style. The sound and the voice of the original are not copied, and they do not reach the engine.
 
-1. **The song.** Choose the audio file and press **Open the song**, then have it listened to. The first model writes the lyrics, the second the score.
-2. **Check lyrics and score.** This is where a cover is won or lost: a word heard wrong will be sung wrong. Correct the lyrics in the box and the score in the editor. You can also move everything by semitones, or only the voice by an octave.
-3. **Describe the new style.** Only how the cover should sound: genre, voice, instruments, mood. Tempo and key come from the score. The LoRAs in use apply as always.
+1. **The song.** Choose the audio file and press **Open the song**, then have it listened to. One model writes the lyrics, another the score.
+2. **Check lyrics and score.** This is where a cover is won or lost: a word heard wrong will be sung wrong. Correct the lyrics in the box and the score in the editor; **Write them by listening** writes the lyrics again from scratch. You can also move everything by semitones, or only the voice by an octave.
+3. **Describe the new style.** Only how the cover should sound: genre, voice, instruments, mood. **Describe the original** has a third model write, in English, how the song you started from sounds. It is a start to change, not a description to keep: left as it is, the cover will try to sound like the original, and the window reminds you. Tempo and key come from the score. The LoRAs in use apply as always.
 4. **Generate the cover.** It goes to the library as a new song.
 
-**What it needs.** The two listening models are those of [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), so the trainer has to be on the same computer, with the *transcriber* (lyrics, 6.2 GB) and the *score writer* (3 GB) downloaded from its Setup page. The studio downloads nothing for this. It looks for a folder with the trainer's name next to its own and up to three levels above, and where your LoRA folder points; if it is elsewhere, name its folder with the `LUCERE_TRAINER_DIR` variable. A song made by the studio with a score needs no listening. FFmpeg is needed too.
+**What it needs.** Three models listen. The studio downloads none of them: it uses those it finds on the computer.
 
-**The graphics card.** The lyrics need about 8.5 GB of video memory and the score about 6.5 GB. When the music engine leaves too little, the studio stops it for the listening and starts it again by itself afterwards. It does not do this while a song is being made.
+| Model | What it writes | Where it can be |
+|---|---|---|
+| ACE-Step Transcriber | the lyrics | in the trainer, or in a folder you name |
+| ACE-Step Captioner | a description of how the song sounds | in the trainer, or in a folder you name |
+| SheetSage2-Refined | the score | in the trainer only |
+
+The simplest place is [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), which has all three: its Setup page downloads them (the transcriber is 6.2 GB, the captioner the same, the score writer 3 GB). The studio looks for a folder with the trainer's name next to its own and up to three levels above, and where your LoRA folder points; the `LUCERE_TRAINER_DIR` variable can name it too.
+
+**Models that listen**, at the bottom of the window, shows what was found and lets you name another folder: another trainer, or a folder with the transcriber and the captioner in GGUF format, each with its `mmproj` file (subfolders are searched too, three levels down). They are published as [`Esty/acestep-transcriber-GGUF`](https://huggingface.co/Esty/acestep-transcriber-GGUF) and [`dernet/acestep-captioner-GGUF`](https://huggingface.co/dernet/acestep-captioner-GGUF). The full `safetensors` versions do not work here.
+
+The two run in llama.cpp's `llama-server`. The studio prefers the trainer's (Windows), which has three corrections to the way audio is read. An ordinary llama.cpp works, and the studio uses it, with a warning, when there is no other; but in our trial with build `b12977` it got many words wrong and described a ballad for piano and cello as electronic music. The program it finds in a folder is run, so name only folders you trust.
+
+A song made by the studio with a score needs no listening. FFmpeg is needed too.
+
+**The graphics card.** Lyrics and description need about 8.5 GB of video memory each, one after the other, and the score about 6.5 GB; on cards with less memory a part of the first two stays in the computer's memory. When the music engine leaves too little, the studio stops it for the listening and starts it again by itself afterwards. It does not do this while a song is being made.
 
 **What was measured**, on one RTX 4090. Listening to a one-minute song took 17 seconds and to one of four and a half minutes 27, plus about a minute to start the engine again. In the first cover we compared with its original, the tune kept to the original in 41 to 44 bars out of 44. That is one song: how close a cover stays depends on how well the song was heard, and fast or very ornamented melodies come out less exact.
 
@@ -269,7 +283,8 @@ The server listens on the loopback address only. It forwards generation, history
 | `POST /studio/cover?title=Name` | Opens a cover from the audio file sent as the body (header `X-Studio: cover`); answers with `cover` and its `id` |
 | `POST /studio/cover/song/ID` | Opens a cover from a song of the library (JSON body with `title`, `lyrics`, `score`, `instrumental`) |
 | `GET /studio/cover/COVER` | `cover`: lyrics, score, notes and choices; `job`: the stage of the listening; `error` |
-| `POST /studio/cover/COVER/listen`, `POST /studio/cover/cancel` | Has the song listened to for what is missing, and answers at once; stops the listening |
+| `POST /studio/cover/COVER/listen`, `POST /studio/cover/cancel` | Has the song listened to and answers at once: `{}` for the lyrics and the score that are missing, `{"steps":["lyrics","style","score"]}` to say what to write, also over what is there (`style` fills `caption`); stops the listening |
+| `POST /studio/cover/folder` | Names the folder of the listening models: `{"folder":"D:\\Models"}`; an empty text goes back to the one the studio finds |
 | `POST /studio/cover/COVER/save` | Keeps corrections: `lyrics`, `score`, `title`, `caption`, `instrumental`, `steps` (semitones, −12 to 12), `octave` (−1 to 1, the voice alone) |
 | `POST /studio/cover/COVER/remove`, `GET /studio/cover/COVER/audio` | Deletes the cover; plays the original. The cover itself is an ordinary `POST /api/sessions` with `abc: true`, the `score`, the `lyrics` and the new `caption` |
 | `GET /studio/writer` | The writing help: its `settings`, whether Ollama answers (`reachable`), its `models` and the `languages` offered |

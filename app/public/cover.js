@@ -1,5 +1,5 @@
 // Cover: the same song, with its words and its tune, in another style. The server listens to the original and gets
-// lyrics and score out of it (cover.mjs, cover_listen.py); here they are checked, the new style is described and the
+// lyrics, score and a description out of it (cover.mjs); here they are checked, the new style is described and the
 // song is generated. Flash is sent a song like any other: lyrics, a score to follow and a description. It never
 // hears the original.
 import { t, languageHeader } from './i18n.js';
@@ -37,6 +37,7 @@ export function lengthOf(kit, cover) {
 
 const stages = {
   memory: 'cover.stage.memory', 'lyrics:loading': 'cover.stage.lyrics-loading', lyrics: 'cover.stage.lyrics',
+  'style:loading': 'cover.stage.style-loading', style: 'cover.stage.style',
   'score:loading': 'cover.stage.score-loading', score: 'cover.stage.score', engine: 'cover.stage.engine'
 };
 
@@ -62,6 +63,13 @@ export function mountCover({ byId, clock, kit, selection, titleOf, volume, pause
     line.classList.toggle('error', failed);
   };
   const attempt = async task => { try { await task(); } catch (error) { say(error.message, true); } };
+  // Asks the server to listen; without `steps` it writes the lyrics and the score that are missing.
+  const listen = steps => attempt(async () => {
+    say('');
+    await save();
+    note(await call('/' + cover.id + '/listen', steps ? { steps } : {}));
+    byId('cover-listen').scrollIntoView({ block: 'center' });      // where its progress is shown, and stopped
+  });
   const listening = () => Boolean(cover && server?.busy === cover.id);
 
   // ---- the drawing of the score: the cursor follows the original ----
@@ -142,6 +150,7 @@ export function mountCover({ byId, clock, kit, selection, titleOf, volume, pause
     const line = byId('cover-kit');
     line.textContent = reason;
     line.hidden = !reason || Boolean(cover?.score);
+    paintModels();
     byId('cover-new').disabled = opening || server?.available === false;
     if (!cover) return paintList();
     const busy = listening();
@@ -149,7 +158,14 @@ export function mountCover({ byId, clock, kit, selection, titleOf, volume, pause
       if (!(name in unsaved) && document.activeElement !== field && field.value !== cover[name]) field.value = cover[name];
     }
     byId('cover-instrumental').checked = cover.instrumental;
-    fields.lyrics.disabled = cover.instrumental || (busy && server.job?.steps.includes('lyrics') && !cover.lyrics);
+    const writing = step => busy && Boolean(server.job?.steps.includes(step));      // what the server is about to write stays shut
+    fields.lyrics.disabled = cover.instrumental || writing('lyrics');
+    fields.caption.disabled = writing('style');
+    for (const [step, button] of [['lyrics', 'cover-hear-lyrics'], ['style', 'cover-hear-style']]) {
+      byId(button).disabled = Boolean(server?.busy) || !server?.kit?.[step];
+      byId(button).title = server?.kit?.[step] ? '' : t('cover.model.missing');
+    }
+    paintDescribed();
     byId('cover-instrumental').disabled = busy;
     // the listening: needed while the score is missing, or the lyrics of a song that is not instrumental
     const words = cover.instrumental || cover.lyrics.trim() || (unsaved.lyrics || '').trim();
@@ -167,6 +183,45 @@ export function mountCover({ byId, clock, kit, selection, titleOf, volume, pause
     paintScore();
     paintReady();
   }
+
+  // Is the description still the one the model wrote of the original?
+  function paintDescribed() {
+    byId('cover-described').hidden = !cover?.described || fields.caption.value.trim() !== cover.described;
+  }
+
+  // ---- the models that listen, and the folder they are in ----
+  let shownFolder = null;
+  function paintModels() {
+    const facts = server?.kit;
+    if (!facts) return;
+    byId('cover-models-list').replaceChildren(...[
+      [t('cover.model.lyrics'), facts.lyrics, facts.from?.lyrics?.model], [t('cover.model.style'), facts.style, facts.from?.style?.model],
+      [t('cover.model.score'), facts.score, facts.trainer]
+    ].map(([name, ready, place]) => {
+      const row = document.createElement('li');
+      row.append(Object.assign(document.createElement('b'), { textContent: name + ': ' }), ready ? t('cover.model.ready', place) : t('cover.model.none'));
+      return row;
+    }));
+    if (facts.from?.server && !facts.from.corrected) {
+      byId('cover-models-list').append(Object.assign(document.createElement('li'), { textContent: t('cover.model.common', facts.from.server) }));
+    }
+    byId('cover-folder-auto').hidden = !facts.folder;
+    byId('cover-folder-save').disabled = byId('cover-folder-auto').disabled = Boolean(server.busy);
+    const folder = facts.folder || facts.trainer || '';
+    if (folder !== shownFolder) byId('cover-folder').value = shownFolder = folder;
+  }
+  const chooseFolder = async folder => {
+    const line = byId('cover-folder-feedback');
+    const tell = (text, failed) => { line.textContent = text; line.hidden = !text; line.classList.toggle('error', failed); };
+    tell(t('cover.folder.looking'), false);
+    try {
+      const result = await call('/folder', { folder });
+      shownFolder = null;
+      server = { ...server, kit: result.kit };
+      paint();
+      tell(folder ? t('cover.folder.saved') : t('cover.folder.back'), false);
+    } catch (error) { tell(error.message, true); }
+  };
 
   // What changes by itself while the window is open: the engine and the LoRA in use.
   function paintReady() {
@@ -314,11 +369,18 @@ export function mountCover({ byId, clock, kit, selection, titleOf, volume, pause
       paint();
     }
   });
-  byId('cover-run').onclick = () => attempt(async () => {
-    say('');
-    await save();
-    note(await call('/' + cover.id + '/listen', {}));
-  });
+  byId('cover-run').onclick = () => listen();
+  byId('cover-hear-lyrics').onclick = () => {
+    if (fields.lyrics.value.trim() && !confirm(t('cover.rewrite.confirm'))) return;
+    void listen(['lyrics']);
+  };
+  byId('cover-hear-style').onclick = () => {
+    const text = fields.caption.value.trim();
+    if (text && text !== cover.described && !confirm(t('cover.describe.confirm'))) return;
+    void listen(['style']);
+  };
+  byId('cover-folder-save').onclick = () => void chooseFolder(byId('cover-folder').value.trim());
+  byId('cover-folder-auto').onclick = () => void chooseFolder('');
   byId('cover-cancel').onclick = () => attempt(async () => { await call('/cancel', {}); say(t('cover.stopped')); });
   byId('cover-score-edit').onclick = () => {
     player.pause();
@@ -328,7 +390,7 @@ export function mountCover({ byId, clock, kit, selection, titleOf, volume, pause
   byId('cover-lora-open').onclick = () => byId('load-lora').click();
   byId('cover-play').onclick = toggle;
   byId('cover-seek').oninput = event => { player.currentTime = Number(event.target.value); };
-  for (const [name, field] of Object.entries(fields)) field.oninput = () => change({ [name]: field.value });
+  for (const [name, field] of Object.entries(fields)) field.oninput = () => { change({ [name]: field.value }); paintDescribed(); };
   byId('cover-instrumental').onchange = event => { cover.instrumental = event.target.checked; change({ instrumental: cover.instrumental }); paint(); };
   byId('cover-steps').onchange = event => { cover.steps = Number(event.target.value); change({ steps: cover.steps }); };
   byId('cover-octave').onchange = event => { cover.octave = Number(event.target.value); change({ octave: cover.octave }); };

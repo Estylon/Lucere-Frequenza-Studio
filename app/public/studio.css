@@ -435,6 +435,15 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
 .cover-notes { margin:12px 0 0; padding:0 0 0 18px; font-size:13px; line-height:1.5; color:var(--accent); }
 .cover-lora { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; line-height:1.45; color:var(--muted); }
 .cover-lora .secondary { flex:none; }
+.cover-field { margin-top:14px; }
+.cover-field .field-head label { font-size:14px; color:var(--muted); }
+.cover-field .secondary { min-height:34px; padding:4px 12px; font-size:13px; }
+.cover-field textarea { margin-top:6px; width:100%; }
+.cover-described { margin:8px 0 0; font-size:13px; line-height:1.5; color:var(--accent); }
+.cover-models { margin-top:20px; padding-top:6px; border-top:1px solid var(--line); }
+.cover-models ul { list-style:none; margin:0 0 12px; padding:0; font-size:13px; line-height:1.5; color:var(--muted); overflow-wrap:anywhere; }
+.cover-models li { padding:4px 0; }
+.cover-models li b { color:var(--text); font-weight:600; }
 .cover-go .primary { width:auto; flex:1 1 220px; }
 .cover-go .secondary { min-height:46px; margin-top:12px; padding:6px 14px; border-radius:10px; }
 .cover-list { list-style:none; margin:0; padding:0; }

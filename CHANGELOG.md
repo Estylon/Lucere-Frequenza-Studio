@@ -2,6 +2,28 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
+## 1.4.0 (2026-12-16)
+
+### Added
+- **Cover: the description of the original.** Describe the original, next to the description, has the ACE-Step
+  Captioner write how the song you start from sounds, as a start to change into the new style. The window reminds
+  you while the description is still that one. Write them by listening does the same for the lyrics, also over
+  lyrics that are already there. `POST /studio/cover/COVER/listen` takes `{"steps":["lyrics","style","score"]}`.
+- **Cover: the models can be in any folder.** Models that listen, at the bottom of the window, shows which models
+  were found and where, and takes the folder of another trainer or one with the transcriber and the captioner in
+  GGUF format. `POST /studio/cover/folder`.
+
+### Changed
+- The studio runs the transcriber and the captioner itself, in llama.cpp's `llama-server` (`listener.mjs`), without
+  the trainer's Python. Lyrics and description no longer need the trainer; the score still does. The trainer's
+  `llama-server`, which has corrections to the way audio is read, is preferred; with an ordinary one the studio warns
+  that the texts are less exact.
+
+What was run for this version, on Windows 11: lyrics and description of a one-minute song with the real models, on the
+processor (about half a minute each), stopping a listening, choosing folders, the window in English and in Italian at
+375 and 1100 pixels. Not run: the two models on the graphics card from this new code; the score step only with a
+stand-in for the trainer.
+
 ## 1.3.0 (2026-12-16)
 
 ### Added

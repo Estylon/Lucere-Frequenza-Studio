@@ -400,16 +400,17 @@ const server = createServer(async (req, res) => {
       });
       return reply(res, 200, { ...await state(), stems: await stems.stemFacts(dir, song) });
     }
-    const cover = /^\/studio\/cover(?:\/(cancel|song|[a-f0-9]{32})(?:\/(listen|save|remove|audio|[a-f0-9]{32}))?)?$/.exec(url.pathname);
+    const cover = /^\/studio\/cover(?:\/(cancel|folder|song|[a-f0-9]{32})(?:\/(listen|save|remove|audio|[a-f0-9]{32}))?)?$/.exec(url.pathname);
     if (cover) {
       // Cover: GET says whether the listening programs are there and lists the covers; POST of an audio file (?title=)
       // opens a new one, POST …/song/<song> opens it from a song of the library with the lyrics and score it has.
-      // /<cover> describes it, …/listen has the song listened to (answers at once), …/save keeps the corrections,
-      // …/remove deletes it, …/audio plays the original; POST …/cancel stops the listening.
+      // /<cover> describes it, …/listen has the song listened to (answers at once; {"steps":["lyrics","style","score"]}
+      // says what to write), …/save keeps the corrections, …/remove deletes it, …/audio plays the original; POST …/cancel
+      // stops the listening, POST …/folder {"folder"} names the folder of the listening models ('' finds it again).
       const [, id, action] = cover, dir = library.directory;
       const one = /^[a-f0-9]{32}$/.test(id || '') ? id : null;
       const state = async facts => ({
-        available: canTag, kit: covers.spokenKit(lang, await covers.coverKit()), ...covers.coverJob(one, lang),
+        available: canTag, kit: covers.spokenKit(lang, await covers.coverKit(dir)), ...covers.coverJob(one, lang),
         ...(facts ? { cover: covers.spokenCover(lang, facts) } : { covers: await covers.coverList(dir) })
       });
       if (req.method === 'GET' && !id) return reply(res, 200, await state());
@@ -417,9 +418,13 @@ const server = createServer(async (req, res) => {
       if (req.method === 'GET' && one && action === 'audio') return await covers.sendOriginal({ dir, id: one, req, res });
       const song = id === 'song' && /^[a-f0-9]{32}$/.test(action || '') ? action : null;
       if (req.method !== 'POST' || req.headers['x-studio'] !== 'cover' || (id === 'song' && !song)
-        || (one && !['listen', 'save', 'remove'].includes(action)) || (id === 'cancel' && action)) throw fail('request.forbidden', 403);
+        || (one && !['listen', 'save', 'remove'].includes(action)) || (['cancel', 'folder'].includes(id) && action)) throw fail('request.forbidden', 403);
       if (id === 'cancel') {
         covers.cancelListening();
+        return reply(res, 200, await state());
+      }
+      if (id === 'folder') {
+        await covers.chooseFolder(dir, (await readJson(req)).folder);
         return reply(res, 200, await state());
       }
       if (one && action === 'save') return reply(res, 200, await state(await covers.saveCover(dir, one, await readJson(req))));
@@ -428,7 +433,7 @@ const server = createServer(async (req, res) => {
         return reply(res, 200, { ...covers.coverJob(undefined, lang), covers: await covers.coverList(dir) });
       }
       if (one) {
-        await covers.listen({ dir, id: one, engine: {
+        await covers.listen({ dir, id: one, wanted: (await readJson(req)).steps, engine: {
           on: () => Boolean(engine.managed && (engineAlive() || engine.restarting)),
           async busy() {
             const status = await studioStatus('en');

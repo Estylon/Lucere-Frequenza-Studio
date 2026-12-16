@@ -17,6 +17,7 @@ import { createWriteStream } from 'node:fs';
 import * as mastering from './mastering.mjs';
 import * as stems from './stems.mjs';
 import * as writer from './writer.mjs';
+import * as covers from './cover.mjs';
 import { fail, localize, note, requestLanguage } from './messages.mjs';
 
 const { values } = parseArgs({
@@ -45,6 +46,8 @@ const staticFiles = new Map([
   ['/stems.js', ['stems.js', 'text/javascript; charset=utf-8']],
   ['/writer.js', ['writer.js', 'text/javascript; charset=utf-8']],
   ['/score.js', ['score.js', 'text/javascript; charset=utf-8']],
+  ['/pianoroll.js', ['pianoroll.js', 'text/javascript; charset=utf-8']],
+  ['/cover.js', ['cover.js', 'text/javascript; charset=utf-8']],
   ['/songpdf.js', ['songpdf.js', 'text/javascript; charset=utf-8']],
   ['/sheet.js', ['sheet.js', 'text/javascript; charset=utf-8']],
   ['/mark.png', ['mark.png', 'image/png']]
@@ -254,7 +257,10 @@ const server = createServer(async (req, res) => {
       // ?unload frees the graphics memory (the answer comes when the engine has stopped); ?reload starts it again.
       if (req.method !== 'POST' || req.headers['x-studio'] !== 'engine') throw fail('request.forbidden', 403);
       if (url.searchParams.has('unload')) await unloadEngine();
-      else if (url.searchParams.has('reload')) await reloadEngine();
+      else if (url.searchParams.has('reload')) {
+        if (covers.holdsEngine()) throw fail('covers.holds-engine', 409);
+        await reloadEngine();
+      }
       else throw fail('request.path', 404);
       return reply(res, 200, await studioStatus(lang));
     }
@@ -394,6 +400,65 @@ const server = createServer(async (req, res) => {
       });
       return reply(res, 200, { ...await state(), stems: await stems.stemFacts(dir, song) });
     }
+    const cover = /^\/studio\/cover(?:\/(cancel|song|[a-f0-9]{32})(?:\/(listen|save|remove|audio|[a-f0-9]{32}))?)?$/.exec(url.pathname);
+    if (cover) {
+      // Cover: GET says whether the listening programs are there and lists the covers; POST of an audio file (?title=)
+      // opens a new one, POST …/song/<song> opens it from a song of the library with the lyrics and score it has.
+      // /<cover> describes it, …/listen has the song listened to (answers at once), …/save keeps the corrections,
+      // …/remove deletes it, …/audio plays the original; POST …/cancel stops the listening.
+      const [, id, action] = cover, dir = library.directory;
+      const one = /^[a-f0-9]{32}$/.test(id || '') ? id : null;
+      const state = async facts => ({
+        available: canTag, kit: covers.spokenKit(lang, await covers.coverKit()), ...covers.coverJob(one, lang),
+        ...(facts ? { cover: covers.spokenCover(lang, facts) } : { covers: await covers.coverList(dir) })
+      });
+      if (req.method === 'GET' && !id) return reply(res, 200, await state());
+      if (req.method === 'GET' && one && !action) return reply(res, 200, await state(await covers.coverFacts(dir, one)));
+      if (req.method === 'GET' && one && action === 'audio') return await covers.sendOriginal({ dir, id: one, req, res });
+      const song = id === 'song' && /^[a-f0-9]{32}$/.test(action || '') ? action : null;
+      if (req.method !== 'POST' || req.headers['x-studio'] !== 'cover' || (id === 'song' && !song)
+        || (one && !['listen', 'save', 'remove'].includes(action)) || (id === 'cancel' && action)) throw fail('request.forbidden', 403);
+      if (id === 'cancel') {
+        covers.cancelListening();
+        return reply(res, 200, await state());
+      }
+      if (one && action === 'save') return reply(res, 200, await state(await covers.saveCover(dir, one, await readJson(req))));
+      if (one && action === 'remove') {
+        await covers.removeCover(dir, one);
+        return reply(res, 200, { ...covers.coverJob(undefined, lang), covers: await covers.coverList(dir) });
+      }
+      if (one) {
+        await covers.listen({ dir, id: one, engine: {
+          on: () => Boolean(engine.managed && (engineAlive() || engine.restarting)),
+          async busy() {
+            const status = await studioStatus('en');
+            return Boolean(status.busy || status.running?.length || status.queued?.length);
+          },
+          off: unloadEngine, back: () => closing ? undefined : reloadEngine()
+        } });
+        return reply(res, 200, await state(await covers.coverFacts(dir, one)));
+      }
+      if (!canTag) throw fail('covers.ffmpeg', 503);
+      const abort = new AbortController();
+      res.once('close', () => abort.abort());
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(900_000)]);
+      if (!song) {
+        const made = await covers.makeCover({ dir, title: url.searchParams.get('title') || '', fetchSource: covers.uploaded(req), signal });
+        return reply(res, 200, await state(made));
+      }
+      if (!engine.url) throw fail('covers.engine', 503);
+      const input = await readJson(req);
+      const made = await covers.makeCover({
+        dir, signal, from: song, title: input.title, lyrics: input.lyrics || '', instrumental: input.instrumental === true, score: input.score || '',
+        async fetchSource(file, signal) {
+          const upstream = await fetch(engine.url + '/api/sessions/' + song + '/flac', { redirect: 'error', signal }).catch(() => null);
+          if (!upstream) throw fail('covers.engine', 503);
+          if (!upstream.ok || !upstream.body) throw fail('covers.song-no-audio', 409);
+          await pipeline(Readable.fromWeb(upstream.body), createWriteStream(file, { flags: 'wx' }), { signal });
+        }
+      });
+      return reply(res, 200, await state(made));
+    }
     const words = /^\/studio\/writer(?:\/(settings|caption|lyrics|fix|song))?$/.exec(url.pathname);
     if (words) {
       // Writing help with the Ollama on this computer: GET says whether Ollama answers and which models it has;
@@ -527,6 +592,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
     if (closing) return;
     closing = true;
+    covers.cancelListening();
     server.close();
     server.closeAllConnections();
     await engineStart;

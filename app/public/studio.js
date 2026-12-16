@@ -5,7 +5,9 @@ const byId = id => document.getElementById(id);
 const form = byId('song-form');
 const audio = byId('audio');
 const sampleRate = 48000;
+const narrow = matchMedia('(max-width: 680px)');   // a phone
 let masterDesk = null, waveDesk = null, stemsDesk = null;   // mastering, waveform and stems of the song, mounted at the end of this file
+let scoreDesk = null, coverDesk = null;   // the score's view and editor, and the Cover window, mounted at the end of this file
 let writerDesk = null;   // writing help and simple mode, mounted at the end of this file
 const running = new Set(['created', 'queued', 'running', 'pausing']);
 const downloadable = new Set(['complete', 'paused', 'stopped']);
@@ -130,7 +132,8 @@ function restoreDraft() {
 }
 
 function focusComposer() {
-  if (byId('create').hidden) switchDesk('both');
+  if (byId('create').hidden) switchDesk(narrow.matches ? 'write' : 'both');
+  byId('create').scrollTop = 0;
   byId('create').scrollIntoView({ block: 'start' });
   byId('caption').focus({ preventScroll: true });
 }
@@ -295,10 +298,10 @@ function renderLibrary() {
     const offline = !state.health.connected;
     const searching = Boolean(byId('search').value.trim());
     setText(byId('empty-title'), t('empty.' + (offline && state.health.readiness === 'warming' ? 'warming'
-      : offline && state.health.readiness === 'unloaded' ? 'unloaded' : offline ? 'offline' : searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));
+      : offline && state.health.readiness === 'unloaded' ? 'unloaded' : offline ? 'offline' : searching ? 'search' : state.filter === 'liked' ? 'liked' : workspace.activeId() ? 'project' : 'none')));
     setText(byId('empty-copy'), offline
       ? (state.health.detail || t('empty.copy.offline'))
-      : t('empty.copy.' + (searching ? 'search' : state.filter === 'liked' ? 'liked' : 'none')));
+      : t('empty.copy.' + (searching ? 'search' : state.filter === 'liked' ? 'liked' : workspace.activeId() ? 'project' : 'none')));
     byId('example').hidden = state.health.connected && (searching || state.filter === 'liked');
   }
   const pick = workspace.preferred();
@@ -319,6 +322,13 @@ function renderLibrary() {
     const line = document.createElement('li');
     line.className = 'track';
     line.dataset.selected = String(item.id === state.selected?.id);
+    // the cover plays the song, the rest of the row opens it
+    const play = document.createElement('button');
+    play.className = 'track-play';
+    play.type = 'button';
+    play.dataset.focus = item.id + ':play';
+    if (readyAudio(item)) play.dataset.song = item.id;
+    play.addEventListener('click', () => void playFromList(item));
     const select = document.createElement('button');
     select.className = 'track-select';
     select.type = 'button';
@@ -345,7 +355,9 @@ function renderLibrary() {
     if (extras.masters.has(item.id)) badge(t('card.master'));
     if (extras.stems.has(item.id)) badge(t('card.stems'));
     copy.append(badges);
-    select.append(artwork(item.id, title.textContent), copy);
+    play.append(artwork(item.id, title.textContent));
+    play.setAttribute('aria-label', t(play.dataset.song ? 'card.play' : 'card.open', title.textContent));
+    select.append(copy);
     const extra = document.createElement('span');
     extra.className = 'track-extra';
     const label = document.createElement('span');
@@ -375,7 +387,7 @@ function renderLibrary() {
       extra.append(downloads);
     }
     extra.append(like);
-    line.append(select, extra);
+    line.append(play, select, extra);
     if (position > 0) { fragment.lastElementChild.querySelector(':scope > .versions').append(line); continue; }
     if (family.items.length > 1) {
       // the other versions, closed until asked for
@@ -406,6 +418,7 @@ function renderLibrary() {
 function renderDetail() {
   const selection = state.selected;
   byId('detail').hidden = !selection || !state.detailVisible;
+  byId('now-open').disabled = !selection;
   if (!selection) return;
   const { item, options, meta, status, frames, score, stage } = selection;
   const title = item.title || options.caption || t('untitled');
@@ -459,14 +472,18 @@ function renderDetail() {
     cut.max = maximum;
     if (!cut.value) cut.value = Math.max(1, Math.min(30, Math.floor(duration / 2)));
   }
+  byId('lyrics-fold').hidden = !options.lyrics;
+  setText(byId('track-lyrics'), options.lyrics || '');
   byId('score-fold').hidden = !score;
   if (score && !selection.scoreEdited && byId('track-score').value !== score) byId('track-score').value = score;
+  scoreDesk?.show(selection);
   if (document.activeElement !== byId('track-name') && !byId('rename-fold').open) byId('track-name').value = title;
   notify('track-error', selection.error || '', true);
   workspace.paintSelection(selection);
   masterDesk?.show(rendered && !active ? selection : null);
   waveDesk?.show(rendered && !active ? selection : null);
   stemsDesk?.show(rendered && !active ? selection : null);
+  coverDesk?.show(selection, rendered && !active);
   renderPlayer();
 }
 
@@ -519,11 +536,31 @@ async function follow(selection) {
   }
 }
 
-async function selectSong(item, result) {
-  if (result && byId('library').hidden) switchDesk('both');
+// On a phone the open song takes the place of the list: it starts from its top, and closing it goes back to where the list was.
+let listScroll = 0;
+function openingDetail() {
+  if (!state.detailVisible && narrow.matches) listScroll = window.scrollY;
+  state.detailVisible = true;
+  byId('detail').scrollTop = 0;
+  if (narrow.matches && !byId('library').hidden) window.scrollTo(0, 0);
+}
+function showDetail() {
+  openingDetail();
+  renderDetail();
+}
+
+async function playFromList(item) {
+  if (!readyAudio(item)) return selectSong(item);
+  if (state.selected?.id === item.id) return togglePlayback();
+  const visible = state.detailVisible;
+  await selectSong(item, undefined, narrow.matches && !visible);
+  if (state.selected?.id === item.id) await playSelected();
+}
+
+async function selectSong(item, result, quietly = false) {
+  if (result && byId('library').hidden) switchDesk(narrow.matches ? 'listen' : 'both');
   if (state.selected?.id === item.id && !result) {
-    state.detailVisible = true;
-    renderDetail();
+    showDetail();
     return;
   }
   closeLive(false);
@@ -536,7 +573,7 @@ async function selectSong(item, result) {
     frames: 0, score: '', stage: '', error: '', scoreEdited: false, polling: false, done: false
   };
   state.selected = selection;
-  state.detailVisible = true;
+  if (!quietly) openingDetail();
   byId('cut').value = '';
   byId('rename-fold').open = false;
   byId('score-fold').open = false;
@@ -637,6 +674,8 @@ function reuseSettings(selection, scoreOverride) {
   } else byId('duration').value = '';
   if (scoreOverride !== undefined) {
     byId('score').value = scoreOverride;
+    // tempo, key and metre are in the score: left empty, the engine takes them from there
+    for (const id of ['bpm', 'keyscale', 'timesignature']) byId(id).value = '';
     byId('abc').checked = true;
     byId('advanced').open = true;
   }
@@ -730,12 +769,19 @@ function renderPlayer() {
   const total = audio.src && Number.isFinite(audio.duration) ? audio.duration : duration;
   const current = state.live ? livePosition(state.live) : audio.src ? audio.currentTime : state.offset;
   setText(byId('player-title'), selection?.item.title || selection?.options.caption || t('player.none'));
-  byId('player-art').dataset.tone = selection ? String((parseInt(selection.id.slice(-2), 16) || 0) % 4) : '0';
+  const art = selection ? selection.id + '|' + byId('player-title').textContent + '|' + (workspace.cover?.(selection.id) || '') : '';
+  if (selection && byId('player-art').dataset.song !== art) {
+    byId('player-art').dataset.song = art;
+    byId('player-art').replaceChildren(artwork(selection.id, byId('player-title').textContent));
+  }
   setText(byId('player-state'), state.live ? t(duration > current ? 'player.live' : 'player.waiting')
     : active ? t('player.preview')
     : selection ? statusName(selection.status) : t('player.select'));
   const isPlaying = playing();
   setText(playButton, isPlaying ? 'Ⅱ' : '▶');
+  for (const button of byId('tracks').querySelectorAll('.track-play[data-song]')) {
+    button.dataset.playing = String(isPlaying && button.dataset.song === selection?.id);
+  }
   playButton.setAttribute('aria-label', t(isPlaying ? 'player.pause' : 'player.play'));
   playButton.disabled = !selection || (!active && !duration);
   byId('previous').disabled = !neighboringTrack(-1);
@@ -746,6 +792,7 @@ function renderPlayer() {
   setText(byId('time'), clock(current));
   setText(byId('total'), clock(total));
   workspace.position(current);
+  scoreDesk?.position(current);
 }
 
 async function pumpLive(live) {
@@ -891,7 +938,27 @@ document.querySelectorAll('[data-filter]').forEach(button => button.addEventList
 }));
 byId('refresh').addEventListener('click', async () => { await refreshHealth(); await loadLibrary({ userAction: true }); });
 byId('more').addEventListener('click', () => { state.pageSize += 20; void loadLibrary({ userAction: true }); });
-byId('close-detail').addEventListener('click', () => { state.detailVisible = false; renderDetail(); });
+byId('close-detail').addEventListener('click', () => {
+  state.detailVisible = false;
+  renderDetail();
+  if (narrow.matches) window.scrollTo(0, listScroll);
+});
+byId('now-open').addEventListener('click', () => {
+  if (!state.selected) return;
+  if (byId('library').hidden) switchDesk(narrow.matches ? 'listen' : 'both');
+  showDetail();
+});
+// Space bar: plays or stops, when nothing is being written and no control is in use.
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach(menu => { menu.open = false; });
+  if (event.code !== 'Space' || event.target !== document.body || playButton.disabled || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  togglePlayback();
+});
+// Pop-up menus close with a click outside them.
+document.addEventListener('click', event => {
+  document.querySelectorAll('details.menu[open]').forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
+});
 byId('reuse').addEventListener('click', () => { if (state.selected) reuseSettings(state.selected); });
 byId('pause-job').addEventListener('click', event => songAction('pause', {}, event.currentTarget));
 byId('resume-job').addEventListener('click', event => songAction('resume', {}, event.currentTarget));
@@ -906,7 +973,11 @@ byId('retake-form').addEventListener('submit', event => {
   event.preventDefault();
   void songAction('retake', { seconds: Number(byId('cut').value) }, event.submitter || event.currentTarget.querySelector('button'));
 });
-byId('track-score').addEventListener('input', () => { if (state.selected) state.selected.scoreEdited = true; });
+byId('track-score').addEventListener('input', () => {
+  if (!state.selected) return;
+  state.selected.scoreEdited = true;
+  scoreDesk?.show(state.selected);
+});
 byId('copy-score').addEventListener('click', async () => {
   const score = byId('track-score');
   try {
@@ -1015,13 +1086,16 @@ function orderedSongs() {
 }
 byId('sort').onchange = () => { renderLibrary(); renderPlayer(); };
 function switchDesk(view) {
+  if (narrow.matches && view === 'both') view = 'write';   // one thing at a time on a phone
   document.body.dataset.view = view;
-  document.querySelectorAll('.desk button[data-view]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.view===view)));
+  document.querySelectorAll('button[data-view]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.view===view)));
   byId('create').hidden = view === 'listen';
   byId('library').hidden = view === 'write';
 }
-document.querySelectorAll('.desk button[data-view]').forEach(button => button.onclick = () => switchDesk(button.dataset.view));
+document.querySelectorAll('button[data-view]').forEach(button => button.onclick = () => switchDesk(button.dataset.view));
 document.querySelectorAll('.topbar a[href^="#"]').forEach(link => link.addEventListener('click',()=>switchDesk('both')));
+narrow.addEventListener('change', () => switchDesk('both'));
+if (narrow.matches) switchDesk('write');
 byId('create').addEventListener('focusin', () => { if (byId('create').hidden) switchDesk('both'); });
 document.querySelectorAll('[data-part]').forEach(button => button.onclick = () => {
   const area = byId('lyrics');
@@ -1429,6 +1503,8 @@ onLanguage(() => {
   masterDesk?.relabel();
   waveDesk?.relabel();
   stemsDesk?.relabel();
+  scoreDesk?.relabel();
+  coverDesk?.relabel();
   writerDesk?.relabel();
 });
 translatePage();
@@ -1444,7 +1520,28 @@ masterDesk = await import('./master.js').then(kit => kit.mountMastering({
 }), () => null);
 if (masterDesk) renderDetail();
 
+// ---- Score: the view in a song's details, and the editor ----
+const scoreKit = await Promise.all([import('./score.js'), import('./pianoroll.js')])
+  .then(([tools, roll]) => ({ ...tools, ...roll })).catch(() => null);
+if (scoreKit) scoreDesk = mountScoreDesk(scoreKit);
+else byId('track-score-text').open = true;
+
 // ---- Waveform of the song ----
+// Where each section starts, in seconds, from the score of the song (nothing without a score).
+function songSections(selection) {
+  const text = selection.score || '';
+  if (selection.sectionsOf !== text) {
+    selection.sectionsOf = text;
+    selection.sections = [];
+    if (scoreKit && text.trim()) {
+      try {
+        const score = scoreKit.parseScore(text), unit = scoreKit.secondsPerUnit(score);
+        selection.sections = score.bars.filter(bar => bar.section).map(bar => ({ name: bar.section, seconds: bar.start * unit }));
+      } catch { /* a score that cannot be read: no sections */ }
+    }
+  }
+  return selection.sections;
+}
 // Prepares "Regenerate from a point" with these seconds: Regenerate is still to be pressed.
 function prepareCut(seconds) {
   if (!canCut(seconds)) return;
@@ -1460,7 +1557,7 @@ waveDesk = await import('./wave.js').then(kit => kit.mountWave({
   playing: () => !audio.paused || Boolean(state.live),
   seek: seekMain,
   play: () => void playSelected(),
-  sections: () => [],   // this edition does not read the score's sections yet
+  sections: songSections,
   canCut, cut: prepareCut
 }), () => null);
 if (waveDesk) renderDetail();
@@ -1474,6 +1571,310 @@ stemsDesk = await import('./stems.js').then(kit => kit.mountStems({
   pause: () => { closeLive(); audio.pause(); renderPlayer(); }
 }), () => null);
 if (stemsDesk) renderDetail();
+
+function mountScoreDesk(kit) {
+  const dialog = byId('score-editor');
+  const quarterBpm = score => Math.round(score.tempo.bpm * 4 * score.tempo.num / score.tempo.den);
+  const facts = score => t(score.bars.length === 1 ? 'score.bars.one' : 'score.bars.many', score.bars.length) + ' · '
+    + t('score.facts', clock(kit.totalLength(score) * kit.secondsPerUnit(score)), quarterBpm(score)) + ' · ' + score.bars[0].key;
+  // what the reader of the score could not make sense of, at most two things
+  const told = problems => problems.slice(0, 2).map(({ key, args }) => t(key, ...args)).join('; ');
+  const songSeconds = selection => selection ? Math.max(selection.frames / sampleRate, Number(selection.item.seconds) || 0) : 0;
+  const songPlaying = () => !audio.paused || Boolean(state.live);
+  let shown = null, shownText = null, session = { source: 'composer', selection: null, dirty: false };
+
+  // In a song's details: the score as a drawing, with a cursor that follows the listening.
+  const overview = kit.createRoll(byId('track-roll'), {
+    editable: false, height: 168, rows: 18, zoom: 20, silent: true, onToggle: togglePlayback,
+    onSeek: units => {
+      const selection = state.selected, seconds = songSeconds(selection);
+      if (!selection || !shown || !seconds || running.has(selection.status)) return;
+      seekMain(Math.min(units * kit.secondsPerUnit(shown), Math.max(0, seconds - .2)));
+      if (!songPlaying()) void playSelected();
+    }
+  });
+
+  function show(selection) {
+    const text = selection ? byId('track-score').value : '';
+    if (text === shownText) return;
+    shownText = text;
+    const score = text.trim() ? kit.parseScore(text) : null;
+    shown = score?.bars.length ? score : null;
+    for (const id of ['track-roll', 'track-roll-legend', 'edit-score']) byId(id).hidden = !shown;
+    if (!shown) return;
+    overview.load(shown);
+    setText(byId('track-roll-facts'), facts(shown));
+    position(playerPosition());
+  }
+
+  function position(seconds) {
+    if (shown && !byId('score-fold').hidden && byId('score-fold').open) {
+      overview.setCursor(Math.min(seconds / kit.secondsPerUnit(shown), kit.totalLength(shown)), songPlaying());
+    }
+    if (dialog.open && session.source === 'track' && songPlaying() && !roll.playing()) {
+      const score = roll.score();
+      roll.setCursor(Math.min(seconds / kit.secondsPerUnit(score), kit.totalLength(score)), true);
+    }
+  }
+  let ticking = 0;
+  const tick = () => {
+    position(playerPosition());
+    ticking = songPlaying() ? requestAnimationFrame(tick) : 0;
+    if (!ticking) refresh();
+  };
+  audio.addEventListener('play', () => { if (!ticking) ticking = requestAnimationFrame(tick); refresh(); });
+  byId('score-fold').addEventListener('toggle', () => { overview.resize(); position(playerPosition()); });
+
+  // The editor.
+  const roll = kit.createRoll(byId('score-roll'), {
+    height: 400,
+    onChange: () => { session.dirty = true; },
+    onState: () => refresh(),
+    onInfo: text => setText(byId('score-info'), text),
+    onSeek: units => {
+      if (session.source !== 'track' || !songPlaying() || state.live) return;
+      seekMain(Math.min(units * kit.secondsPerUnit(roll.score()), Math.max(0, songSeconds(session.selection) - .2)));
+    }
+  });
+
+  function refresh() {
+    const score = roll.score();
+    if (!score || !dialog.open) return;
+    for (const button of dialog.querySelectorAll('[data-score-voice]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.scoreVoice === roll.voice()));
+    }
+    byId('score-undo').disabled = !roll.canUndo();
+    byId('score-redo').disabled = !roll.canRedo();
+    byId('score-bar-remove').disabled = score.bars.length <= 1;
+    if (document.activeElement !== byId('score-bpm')) byId('score-bpm').value = quarterBpm(score);
+    setText(byId('score-key'), score.bars[0].key);
+    const seconds = songSeconds(session.selection);
+    setText(byId('score-facts'), facts(score) + (session.source === 'track' && seconds ? ' · ' + t('score.facts.song', clock(seconds)) : ''));
+    setText(byId('score-play'), t(roll.playing() ? 'score.stop' : 'score.play'));
+    const song = byId('score-song');
+    song.hidden = session.source !== 'track' || !seconds || running.has(session.selection.status);
+    setText(song, t(songPlaying() ? 'score.song.stop' : 'score.song.play'));
+    const apply = byId('score-apply'), ready = state.health.readiness === 'ready';
+    apply.hidden = session.source !== 'track';
+    apply.disabled = !ready;
+    apply.title = ready ? '' : t('score.engine');
+    if (document.activeElement !== byId('score-text')) byId('score-text').value = kit.writeScore(score);
+    if (!roll.describe() && !byId('score-info').textContent) setText(byId('score-info'), t('score.hint'));
+  }
+
+  function keyFromField(value) {
+    const match = /^\s*([A-G])\s*([#b♭♯]?)\s*(m(?!aj)|min|minor)?/i.exec(value || '');
+    if (!match) return 'C';
+    return match[1].toUpperCase() + match[2].replace('♭', 'b').replace('♯', '#') + (match[3] ? 'm' : '');
+  }
+
+  function name() {
+    const { source, link, selection } = session;
+    setText(byId('score-editor-title'), source === 'composer' ? t('score.title') : t('score.title.of', link ? link.title : selection.item.title || t('untitled')));
+    setText(byId('score-editor-lead'), t(source === 'track' ? 'score.lead.track' : link ? 'score.lead.cover' : 'score.lead.composer'));
+    setText(byId('score-use'), t(source === 'track' ? 'score.reuse' : 'score.use'));
+  }
+
+  // source: 'composer' (the field of the composition), 'track' (the chosen song) or 'cover' (the Cover window, which
+  // with link gives { title, text, save } and takes the score back when the editor closes).
+  function open(source, link) {
+    const selection = source === 'track' ? state.selected : null;
+    if (source === 'track' && !selection) return;
+    const text = link ? link.text : source === 'track' ? byId('track-score').value : byId('score').value;
+    let score = text.trim() ? kit.parseScore(text) : null;
+    const problems = score?.problems || [];
+    if (!score?.bars.length) {
+      const beats = Number(byId('timesignature').value) || 4;
+      score = kit.emptyScore({
+        bars: 8, bpm: Number(byId('bpm').value) || 90, key: keyFromField(byId('keyscale').value),
+        meter: beats === 6 ? [6, 8] : [beats, 4]
+      });
+      score.bars[0].section = 'intro';
+    }
+    session = { source, selection, link, dirty: false };
+    name();
+    const snap = byId('score-snap');
+    snap.replaceChildren(...[4, 8, 16].map(part => new Option('1/' + part, String(score.unit / part), part === 8, part === 8)));
+    notify('score-message', problems.length ? t('score.problems', told(problems)) : '', true);
+    setText(byId('score-info'), '');
+    dialog.showModal();
+    roll.load(score);
+    roll.setSnap(Number(snap.value));
+    roll.setVoice(score.notes.Vocal.length ? 'Vocal' : 'Ins');
+    if (source === 'track' && songSeconds(selection)) roll.setCursor(Math.min(playerPosition() / kit.secondsPerUnit(score), kit.totalLength(score)), true);
+    refresh();
+  }
+
+  // When the editor closes the score goes back to the field it came from: nothing is lost.
+  function store() {
+    if (!session.dirty) return;
+    session.dirty = false;
+    const text = kit.writeScore(roll.score());
+    if (session.link) session.link.save(text.trim());
+    else if (session.source === 'composer') {
+      byId('score').value = text;
+      byId('abc').checked = true;
+      byId('advanced').open = true;
+      updateForm();
+      saveDraft();
+    } else if (state.selected === session.selection) {
+      byId('track-score').value = text;
+      session.selection.scoreEdited = true;
+      show(session.selection);
+    }
+  }
+  // "Close" saves at once; the event covers the Esc key too
+  const shut = () => { roll.stop(); store(); dialog.close(); };
+  dialog.addEventListener('close', () => { roll.stop(); store(); });
+
+  async function regenerate() {
+    const selection = session.selection, button = byId('score-apply');
+    if (!selection || button.disabled) return;
+    const { options, item } = selection;
+    const body = {
+      caption: options.caption || item.caption || '', lyrics: options.lyrics || '', batch: 1, abc: true,
+      streaming: options.streaming !== false, score: kit.writeScore(roll.score()).trim()
+    };
+    if (!body.caption) return notify('score-message', t('score.no-caption'), true);
+    // tempo, key and metre are not sent: the engine takes them from the score
+    if (options.duration) body.duration = Number(options.duration);
+    const seed = options.seed ?? item.seed;
+    if (seed !== undefined && seed !== null && seed !== '') body.seed = Number(seed);
+    const mark = ' · ' + t('score.version');
+    body.title = ((item.title || t('untitled')).replace(/ · (score|partitura)$/, '') + mark).slice(0, 170);
+    if (byId('track-project').value) body.project_id = byId('track-project').value;
+    if (workspace.linksVersions?.()) body.version_of = selection.id;      // only if the server knows what to do with it
+    button.disabled = true;
+    notify('score-message', t('score.sending'));
+    try {
+      const result = await request('/api/sessions', body);
+      if (!result.id) throw new Error(t('form.no-session'));
+      shut();
+      if (body.project_id || body.version_of) await workspace.refresh({ notify: false }).catch(() => {});
+      await selectSong({ id: result.id, status: result.status, ...result.song }, result);
+      await loadLibrary();
+    } catch (error) {
+      notify('score-message', error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  byId('score-close').onclick = shut;
+  for (const button of dialog.querySelectorAll('[data-score-voice]')) button.onclick = () => roll.setVoice(button.dataset.scoreVoice);
+  byId('score-snap').onchange = event => roll.setSnap(Number(event.target.value));
+  byId('score-bpm').onchange = event => {
+    const bpm = Math.max(30, Math.min(300, Math.round(Number(event.target.value)) || 90));
+    event.target.value = bpm;
+    if (bpm !== quarterBpm(roll.score())) roll.apply(score => { score.tempo = { num: 1, den: 4, bpm }; });
+  };
+  byId('score-down').onclick = () => roll.apply(score => kit.transpose(score, -1));
+  byId('score-up').onclick = () => roll.apply(score => kit.transpose(score, 1));
+  byId('score-undo').onclick = () => roll.undo();
+  byId('score-redo').onclick = () => roll.redo();
+  byId('score-bar-add').onclick = () => roll.apply(score => kit.appendBar(score));
+  byId('score-bar-remove').onclick = () => roll.apply(score => {
+    if (score.bars.length <= 1) return;
+    const bar = score.bars.pop();
+    for (const voice of kit.VOICES) {
+      score.notes[voice] = score.notes[voice].filter(note => note.start < bar.start)
+        .map(note => ({ ...note, length: Math.min(note.length, bar.start - note.start) }));
+    }
+    score.chords = score.chords.filter(chord => chord.start < bar.start);
+  });
+  byId('score-zoom-in').onclick = () => roll.zoom(1.25);
+  byId('score-zoom-out').onclick = () => roll.zoom(.8);
+  byId('score-play').onclick = () => {
+    if (roll.playing()) return roll.stop();
+    if (songPlaying()) togglePlayback();
+    roll.play();
+  };
+  byId('score-song').onclick = () => {
+    if (songPlaying()) return togglePlayback();
+    roll.stop();
+    const score = roll.score(), cursor = roll.cursor();
+    if (cursor !== null && !running.has(session.selection.status)) {
+      seekMain(Math.min(cursor * kit.secondsPerUnit(score), Math.max(0, songSeconds(session.selection) - .2)));
+    }
+    void playSelected();
+  };
+  audio.addEventListener('pause', refresh);
+  byId('score-midi').onclick = () => {
+    const link = document.createElement('a');
+    const title = session.selection?.item.title || byId('song-title').value.trim() || t('fold.score');
+    link.href = URL.createObjectURL(new Blob([kit.toMidi(roll.score())], { type: 'audio/midi' }));
+    link.download = title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 120) + '.mid';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+  };
+  byId('score-read').onclick = () => {
+    const parsed = kit.parseScore(byId('score-text').value);
+    if (!parsed.bars.length) return notify('score-message', t('score.no-bars'), true);
+    roll.apply(score => { Object.assign(score, parsed); });
+    notify('score-message', parsed.problems.length ? t('score.read.problems', told(parsed.problems)) : t('score.read.done'), parsed.problems.length > 0);
+  };
+  byId('score-apply').onclick = () => void regenerate();
+  byId('score-use').onclick = () => {
+    const { selection, link } = session, text = kit.writeScore(roll.score());
+    session.dirty = session.dirty || session.source === 'composer';
+    shut();
+    if (link) return;
+    if (session.source === 'track' && selection) reuseSettings(selection, text);
+    else focusComposer();
+  };
+  byId('edit-score').onclick = () => open('track');
+  byId('compose-score').hidden = false;
+  byId('compose-score').onclick = () => open('composer');
+  show(state.selected);
+  return {
+    show, position, edit: link => open('cover', link),
+    relabel() {
+      if (shown) setText(byId('track-roll-facts'), facts(shown));
+      overview.relabel();
+      roll.relabel();
+      if (dialog.open) { name(); setText(byId('score-info'), ''); refresh(); }
+    }
+  };
+}
+
+// ---- Cover: the same song in another style ----
+// It needs the tools of the score.
+if (scoreKit) coverDesk = await import('./cover.js').then(kit => kit.mountCover({
+  byId, clock, kit: scoreKit,
+  selection: () => state.selected,
+  titleOf: selection => selection.item.title || selection.options.caption || t('untitled'),
+  volume: () => audio.volume,
+  pause: () => { closeLive(); audio.pause(); renderPlayer(); },
+  readiness: () => memoryTask ? 'warming' : state.health.readiness,
+  wakeEngine: () => { if (engineOff() && !memoryTask) byId('engine-memory').click(); },
+  loraNote: () => byId('trigger-note').textContent,
+  projectId: () => workspace.activeId(),
+  editScore: link => scoreDesk.edit(link),
+  async sent(result, body) {
+    const warning = [result.title_warning, result.project_warning].filter(Boolean).join(' ');
+    notify('form-message', warning || t('cover.sent'), Boolean(warning));
+    if (body.project_id || result.batch?.length > 1) await workspace.refresh({ notify: false }).catch(() => {});
+    state.filter = 'all';
+    byId('search').value = '';
+    setFilterButtons();
+    await selectSong({ id: result.id, status: result.status, ...result.song }, result);
+    await loadLibrary();
+  },
+  compose(body) {
+    setMode(body.lyrics ? 'song' : 'instrumental');
+    for (const [id, value] of Object.entries({
+      'song-title': body.title, caption: body.caption, lyrics: body.lyrics, score: body.score, seed: '',
+      bpm: body.bpm, keyscale: body.keyscale, timesignature: body.timesignature, batch: body.batch
+    })) byId(id).value = String(value ?? '');
+    byId('abc').checked = byId('streaming').checked = byId('advanced').open = true;
+    byId('duration').value = 'custom';
+    byId('custom-duration').value = String(body.duration);
+    updateForm();
+    saveDraft();
+    focusComposer();
+  }
+}), () => null);
+if (coverDesk) renderDetail();
 
 // ---- Writing help and simple mode ----
 writerDesk = await import('./writer.js').then(kit => kit.mountWriter({

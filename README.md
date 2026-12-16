@@ -4,7 +4,7 @@
 
 A local studio for writing, listening to and exporting songs with [ACE Music](https://acemusic.ai/) V1 Flash, with a **LoRA** button for the LoRAs made with [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
-The studio is a web page served from your own computer. It sends your requests to the official ACE Music engine through the engine's HTTP API, and adds what the engine does not have: projects, presets, bookmarks, A/B comparison, tagged exports, an audio converter, mastering, separate tracks (stems), help with lyrics and style from your own Ollama, and LoRA loading. The interface is in English, with Italian available from the menu at the top right.
+The studio is a web page served from your own computer. It sends your requests to the official ACE Music engine through the engine's HTTP API, and adds what the engine does not have: projects, presets, bookmarks, A/B comparison, a score editor, [covers](#cover), tagged exports, an audio converter, mastering, separate tracks (stems), help with lyrics and style from your own Ollama, and LoRA loading. The interface is in English, with Italian available from the menu at the top right.
 
 This is an independent community project. It is not made or endorsed by the makers of ACE Music, and it does not include the engine or the model: the installer downloads both from their official sources.
 
@@ -14,7 +14,8 @@ This is an independent community project. It is not made or endorsed by the make
 - An NVIDIA graphics card. Developed and tested on Windows 11 with an RTX 4090 (24 GB) only. The installer downloads the full-precision (BF16) weights; on cards with less memory the engine may not fit
 - About 10 GB of disk space for the model weights, a few more for the engine's Python environment, and about 4 GB more only if a LoRA on the language model has to be merged into a copy of the model, or about 6 GB for a LoRA on the DiT (see [LoRA](#lora))
 - [Pinokio](https://pinokio.co/), or Node.js 22.13 or later. The studio itself needs no npm packages and no Python
-- FFmpeg, for [mastering](#mastering), the waveform, [separate tracks](#separate-tracks-stems), [converting audio files](#convert-audio) and writing artist, album and cover into exported MP3 and FLAC files. Pinokio comes with it; without Pinokio, put it on the `PATH` or name it with the `FREQUENZA_FFMPEG` variable. Without FFmpeg the rest of the studio works and these parts say what is missing
+- FFmpeg, for [covers](#cover), [mastering](#mastering), the waveform, [separate tracks](#separate-tracks-stems), [converting audio files](#convert-audio) and writing artist, album and cover into exported MP3 and FLAC files. Pinokio comes with it; without Pinokio, put it on the `PATH` or name it with the `FREQUENZA_FFMPEG` variable. Without FFmpeg the rest of the studio works and these parts say what is missing
+- Only for [covers](#cover) of recordings: [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) on the same computer, with its transcriber and its score writer
 - Optional: about 84 MB for Demucs, downloaded by the studio the first time you ask for [separate tracks](#separate-tracks-stems), and about 110 MB for the stems of each three-minute song
 - Optional: [Ollama](https://ollama.com/) on the same computer with a model of your choice, for the [writing help](#writing-help-and-simple-mode). The studio does not install it and does not download models
 
@@ -26,7 +27,7 @@ This is an independent community project. It is not made or endorsed by the make
 
 **Update** pulls this repository and installs the latest official engine. **Reset** removes only the local installation of the engine (and the downloaded copy of Demucs, which the studio fetches again when you ask for stems); the model weights, your songs with their masters and stems, and your LoRAs are kept.
 
-Under Pinokio the weights live in `<Pinokio home>/checkpoints/ACE-Music-V1-Flash`, outside the launcher folder, so they survive a reinstall. Your songs are in `app/data/songs`, projects and presets in `app/data/studio.sqlite`, LoRAs in `app/data/adapters`, masters in `app/data/masters`, stems in `app/data/stems`.
+Under Pinokio the weights live in `<Pinokio home>/checkpoints/ACE-Music-V1-Flash`, outside the launcher folder, so they survive a reinstall. Your songs are in `app/data/songs`, projects and presets in `app/data/studio.sqlite`, LoRAs in `app/data/adapters`, masters in `app/data/masters`, stems in `app/data/stems`, covers in `app/data/covers`.
 
 ## Using it without Pinokio
 
@@ -43,18 +44,20 @@ node server.mjs --port 8780
 node server.mjs --port 8780 --ace-url http://127.0.0.1:23765
 ```
 
-Without Pinokio the weights go to `app/models/ACE-Music-V1-Flash`. Use `--models <folder>` (for both commands) or the `ACEMUSIC_MODELS` variable to keep them elsewhere. Other options: `--out <folder>` for the songs, `--studio-data <folder>` for projects and presets, `--staged` to load fewer models at the same time (slower, no live preview overlap). `ACEMUSIC_BIN` points to an engine you installed yourself, `FREQUENZA_ENGINE_DIR` to another copy's `app/.engine` folder, and `FREQUENZA_FFMPEG` to FFmpeg.
+Without Pinokio the weights go to `app/models/ACE-Music-V1-Flash`. Use `--models <folder>` (for both commands) or the `ACEMUSIC_MODELS` variable to keep them elsewhere. Other options: `--out <folder>` for the songs, `--studio-data <folder>` for projects and presets, `--staged` to load fewer models at the same time (slower, no live preview overlap). `ACEMUSIC_BIN` points to an engine you installed yourself, `FREQUENZA_ENGINE_DIR` to another copy's `app/.engine` folder, `FREQUENZA_FFMPEG` to FFmpeg, and `LUCERE_TRAINER_DIR` to the folder of Lucere AFV1 Trainer (for [covers](#cover)).
 
 If you already have the engine archive, run `node engine.mjs --archive "C:\path\acemusic-windows-amd64.zip"` with its `.sha256` file next to it.
 
 ## Writing and listening
+
+On a wide screen the page has three columns that scroll on their own: the composition, your songs and the details of the chosen one. **Studio**, **Writing** and **Listening** at the top choose whether to see everything or one side only; on a phone you see one at a time. **Generate music** and the player are always in view.
 
 - Choose a song with lyrics or an instrumental. The description says how it should sound: style, instruments, mood, type of voice. Write the lyrics with `[Verse]`, `[Chorus]` and the other section tags; the buttons insert them at the cursor.
 - Set the length and the number of variations. **Advanced settings** holds BPM, key, beats per bar, seed and an optional ABC score.
 - Every finished track can be downloaded as MP3, FLAC or WAV, renamed and marked as a favourite. A running generation can be paused, continued or stopped. **Regenerate from a point** keeps the start of a song and writes the rest again.
 - **Project** filters the library and assigns new songs to the active project. A project keeps a draft, an artist, an album and a cover; exports of its songs carry them as tags.
 - Pick a track as **A** and another as **B**, then **Compare A/B**: the player keeps the position when you switch.
-- **My presets** saves the description and the musical settings. **Bookmarks** mark points of a song to return to, or to regenerate from.
+- **Presets**, at the top of the composition, saves the description and the musical settings. **Bookmarks** mark points of a song to return to, or to regenerate from.
 
 ## Free VRAM and Reload model
 
@@ -121,6 +124,37 @@ The model is told how ACE Music wants its two texts: the description in English,
 - **Song sheet (PDF)**, among the download buttons in a song's details, makes one file with the title, length, BPM, key and seed, the description, the lyrics (section names in bold, in two columns when long) and the **score on staves**: one staff for the voice and one for the instrument, with clef, key signature, metre, chords and section names. If the score box holds an edited text, the PDF uses that.
 - Next to the button you choose whether to write **note names** on the score: "Do Re Mi" puts its name under every note (Sib, Fa#…) and writes the chords (Sib/Re, Dom7) and the key in Do Re Mi too; "C D E" writes the names with letters. A tied note is named once. The choice is remembered.
 - The PDF is made in the page, with no external program (`app/public/songpdf.js`, `sheet.js`, `score.js`). Limits: the score is a plain, readable notation, not a publisher's engraving (no tuplets; a change of key shows the new signature only); characters outside the Latin alphabet (Japanese, Cyrillic…) come out as "?", because the PDF's standard fonts are used.
+
+## The score editor
+
+Flash writes a score before it writes the audio: the melody of the voice, the one of the main instrument and the chords. In the details of a song made with a score, **Score** draws it as a piano roll; **Open the editor** lets you change it.
+
+- Click an empty spot to write a note, drag it to move it, drag its right edge to change its length, double-click or Delete to remove it. The chords row is written by hand (C, Am7, F#m, C/E…). You can transpose everything, change the tempo, add or remove bars, undo and redo.
+- **Listen to the score** plays the written notes with a plain sound made by the browser. **Export MIDI** saves them for another program.
+- **Regenerate with this score** makes a new version of the song; the old one stays as it is. **Use in the composition** takes the score to the form on the left.
+
+Flash follows the key, the chords and slow melodies; on fast notes it is less exact. The cursor on the song is a guide, not a metronome: in the audio a note can come a little before or after its place in the score.
+
+## Cover
+
+**Cover**, at the top, plays an existing song in another style: same words, same tune, new sound. It starts from an audio file (20 seconds to 10 minutes) or, with **Make a cover** in a song's details, from a song of the library.
+
+Flash cannot listen to a recording. So the studio does what a musician would: it writes down the words and the score of the song, and gives Flash those two things together with a description of the new style. The sound and the voice of the original are not copied, and they do not reach the engine.
+
+1. **The song.** Choose the audio file and press **Open the song**, then have it listened to. The first model writes the lyrics, the second the score.
+2. **Check lyrics and score.** This is where a cover is won or lost: a word heard wrong will be sung wrong. Correct the lyrics in the box and the score in the editor. You can also move everything by semitones, or only the voice by an octave.
+3. **Describe the new style.** Only how the cover should sound: genre, voice, instruments, mood. Tempo and key come from the score. The LoRAs in use apply as always.
+4. **Generate the cover.** It goes to the library as a new song.
+
+**What it needs.** The two listening models are those of [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), so the trainer has to be on the same computer, with the *transcriber* (lyrics, 6.2 GB) and the *score writer* (3 GB) downloaded from its Setup page. The studio downloads nothing for this. It looks for a folder with the trainer's name next to its own and up to three levels above, and where your LoRA folder points; if it is elsewhere, name its folder with the `LUCERE_TRAINER_DIR` variable. A song made by the studio with a score needs no listening. FFmpeg is needed too.
+
+**The graphics card.** The lyrics need about 8.5 GB of video memory and the score about 6.5 GB. When the music engine leaves too little, the studio stops it for the listening and starts it again by itself afterwards. It does not do this while a song is being made.
+
+**What was measured**, on one RTX 4090. Listening to a one-minute song took 17 seconds and to one of four and a half minutes 27, plus about a minute to start the engine again. In the first cover we compared with its original, the tune kept to the original in 41 to 44 bars out of 44. That is one song: how close a cover stays depends on how well the song was heard, and fast or very ornamented melodies come out less exact.
+
+**Rights and licences.** Publishing a cover of a song that is not yours needs the permission of whoever holds its rights. The weights of the score writer, *SheetSage2-Refined*, are released under **CC BY-NC 4.0**: non-commercial use only.
+
+Covers live in `app/data/covers`, each with its own copy of the recording; **Delete** in the list removes them.
 
 ## LoRA
 
@@ -231,6 +265,13 @@ The server listens on the loopback address only. It forwards generation, history
 | `POST /studio/stems/ID` | Starts separating a song and answers at once (header `X-Studio: stems`) |
 | `POST /studio/stems/cancel`, `POST /studio/stems/ID/remove` | Stops the separation; deletes the stems of a song |
 | `GET /studio/stems/ID/vocals` | One stem as FLAC (`vocals`, `drums`, `bass`, `other`); with `?download=Name&format=mp3` as a download, where `instrumental` is the song without the vocals |
+| `GET /studio/cover` | Covers: whether FFmpeg is there (`available`), the listening models found (`kit`), the cover being listened to (`busy`) and the list of `covers` |
+| `POST /studio/cover?title=Name` | Opens a cover from the audio file sent as the body (header `X-Studio: cover`); answers with `cover` and its `id` |
+| `POST /studio/cover/song/ID` | Opens a cover from a song of the library (JSON body with `title`, `lyrics`, `score`, `instrumental`) |
+| `GET /studio/cover/COVER` | `cover`: lyrics, score, notes and choices; `job`: the stage of the listening; `error` |
+| `POST /studio/cover/COVER/listen`, `POST /studio/cover/cancel` | Has the song listened to for what is missing, and answers at once; stops the listening |
+| `POST /studio/cover/COVER/save` | Keeps corrections: `lyrics`, `score`, `title`, `caption`, `instrumental`, `steps` (semitones, −12 to 12), `octave` (−1 to 1, the voice alone) |
+| `POST /studio/cover/COVER/remove`, `GET /studio/cover/COVER/audio` | Deletes the cover; plays the original. The cover itself is an ordinary `POST /api/sessions` with `abc: true`, the `score`, the `lyrics` and the new `caption` |
 | `GET /studio/writer` | The writing help: its `settings`, whether Ollama answers (`reachable`), its `models` and the `languages` offered |
 | `POST /studio/writer/settings` | Saves `url`, `model` and `device` (`cpu` or `auto`) (header `X-Studio: writer`) |
 | `POST /studio/writer/caption` | Has the model write the description (also `/lyrics`, `/fix`, `/song`; header `X-Studio: writer`; JSON body with `idea`, `language`, `duration`, `instrumental`, `title`, `caption`, `lyrics`). The answer is lines of JSON: `{"text": …}` while it writes, then `{"done": …}` or `{"error": …}` |
@@ -260,6 +301,23 @@ const sent = await fetch(base + "/studio/convert?format=mp3&quality=320", {
   method: "POST", headers: { "X-Studio": "convert", "Content-Type": "application/octet-stream" }, body: file
 });
 const mp3 = await (await fetch(base + "/studio/convert?get=" + (await sent.json()).id)).blob();
+
+// Cover: send a recording, have it listened to, then generate it in another style
+const studio = { "X-Studio": "cover" }, pause = () => new Promise(done => setTimeout(done, 2000));
+let heard = await (await fetch(base + "/studio/cover?title=My%20song", {
+  method: "POST", headers: { ...studio, "Content-Type": "application/octet-stream" }, body: file
+})).json();
+const one = base + "/studio/cover/" + heard.cover.id;
+await fetch(one + "/listen", { method: "POST", headers: { ...studio, "Content-Type": "application/json" }, body: "{}" });
+do { await pause(); heard = await (await fetch(one)).json(); } while (heard.busy);
+if (heard.error) throw new Error(heard.error);
+// the engine may have been stopped for the listening: wait until it is back
+while ((await (await fetch(base + "/studio/status")).json()).readiness !== "ready") await pause();
+await fetch(base + "/api/sessions", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ title: "My song (cover)", caption: "Dark synthwave, deep male vocal, analog bass",
+    lyrics: heard.cover.lyrics, score: heard.cover.score, abc: true, duration: Math.round(heard.cover.seconds) })
+});
 ```
 
 ### Python
@@ -291,6 +349,30 @@ with urlopen(request) as response:
     converted = json.load(response)["id"]
 with urlopen(base + "/studio/convert?get=" + converted) as response, open("song.mp3", "wb") as target:
     target.write(response.read())
+
+# Cover: send a recording, have it listened to, then generate it in another style
+import time
+with open("song.flac", "rb") as source:
+    request = Request(base + "/studio/cover?title=My%20song", data=source.read(), method="POST",
+                      headers={"X-Studio": "cover", "Content-Type": "application/octet-stream"})
+with urlopen(request) as response:
+    cover = json.load(response)["cover"]["id"]
+post(f"/studio/cover/{cover}/listen", {}, {"X-Studio": "cover"})
+while True:
+    time.sleep(2)
+    with urlopen(f"{base}/studio/cover/{cover}") as response:
+        heard = json.load(response)
+    if heard["busy"]:
+        continue
+    if heard["error"]:
+        raise RuntimeError(heard["error"])
+    # the engine may have been stopped for the listening: wait until it is back
+    with urlopen(base + "/studio/status") as response:
+        if json.load(response)["readiness"] == "ready":
+            break
+song = heard["cover"]
+post("/api/sessions", {"title": "My song (cover)", "caption": "Dark synthwave, deep male vocal, analog bass",
+                       "lyrics": song["lyrics"], "score": song["score"], "abc": True, "duration": round(song["seconds"])})
 ```
 
 ### Curl
@@ -313,6 +395,11 @@ curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/kit
 curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/ID
 curl http://127.0.0.1:8780/studio/stems/ID
 curl "http://127.0.0.1:8780/studio/stems/ID/instrumental?download=Song&format=flac" -o song-instrumental.flac
+
+# cover: send a recording, have it listened to, read lyrics and score with the id of the answer
+curl -X POST -H "X-Studio: cover" -H "Content-Type: application/octet-stream" --data-binary @song.flac "http://127.0.0.1:8780/studio/cover?title=My%20song"
+curl -X POST -H "X-Studio: cover" -H "Content-Type: application/json" -d '{}' http://127.0.0.1:8780/studio/cover/COVER/listen
+curl http://127.0.0.1:8780/studio/cover/COVER
 
 # writing help: choose one of the models of your Ollama, then have it write lyrics from an idea
 curl -X POST -H "X-Studio: writer" -H "Content-Type: application/json" -d '{"url":"http://127.0.0.1:11434","model":"NAME-OF-YOUR-MODEL","device":"cpu"}' http://127.0.0.1:8780/studio/writer/settings
@@ -345,7 +432,7 @@ cd app
 node --test
 ```
 
-The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They do not start the engine and do not run FFmpeg. Mastering, the waveform, the stems and the writing help have no tests in this repository yet.
+The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They also cover the reading, writing and transposing of scores, the covers (files, checks, the memory they need), the mastering settings, the waveform, the stems and the writing help, with a stand-in for Ollama. The ones that need FFmpeg or Demucs are skipped when those are missing. None starts the music engine or the listening models.
 
 The choice of steps of a sound LoRA has its own check, run with the engine's Python on a small made-up model (no graphics card needed): `python -I tests/dit_lora_window_test.py` from `app`. At each call of the model it checks which weights are in place.
 

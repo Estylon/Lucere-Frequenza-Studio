@@ -2,9 +2,19 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
-## Unreleased
+## 1.3.0 (2026-12-16)
 
 ### Added
+- **Cover.** The same song in another style: the studio has a recording listened to, shows the lyrics and the score it
+  heard for you to correct, and has Flash play them with a new description. From an audio file (20 seconds to 10
+  minutes) or from a song of the library; everything can be moved by semitones, the voice alone by an octave. The
+  listening uses the transcriber and the score writer of Lucere AFV1 Trainer, which has to be on the same computer
+  (`LUCERE_TRAINER_DIR` names its folder when the studio does not find it); without it the window says what is
+  missing. When video memory is short the engine is stopped for the listening and started again by itself. Routes
+  under `/studio/cover`. The score writer's weights are CC BY-NC 4.0 (non-commercial).
+- **Score editor.** The score of a song is drawn as a piano roll in its details, and can be edited: notes of the voice
+  and of the instrument, chords, tempo, key, number of bars, undo and redo, a plain playback in the browser, MIDI
+  export, and Regenerate with this score, which makes a new version.
 - **Mastering.** In the details of a finished song, Mastering brings it to a chosen loudness (−16 to −9 LUFS) with a
   tone character (Neutral, Clean, Warm, Bright, Punchy, Vocal forward), optional lows, highs, compression and stereo
   width, and a limiter under a true-peak ceiling. FFmpeg does the work and measures loudness, true peak and range
@@ -33,9 +43,17 @@ All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
   no library: `songpdf.js` writes the PDF, `sheet.js` draws the staves, `score.js` reads Flash's ABC score.
   Characters outside the Latin alphabet come out as "?".
 
-  These six were brought over from the author's working copy and have **not been run in this edition yet**: they
-  are on the `new-features` branch until they have been. Of the song sheet, only the PDF itself was generated and
-  looked at, outside the page.
+### Changed
+- **The page was laid out again.** Three columns that scroll on their own (composition, songs, details of the chosen
+  song) instead of one long page; Generate and the player always in view; Studio, Writing and Listening choose what
+  to see; on a phone, one thing at a time. Presets and downloads are menus, and the parts of a song's details are
+  grouped and folded.
+- `node --test` also covers scores, covers, mastering, waveform, stems and the writing help.
+
+What was run in this edition, on one computer (Windows 11, RTX 4090, engine 0.2.0): a song, its listening, its cover
+with corrected lyrics, the PDF and the downloads, with the real engine and models; mastering, stems, the waveform and
+the score editor on ready-made audio; the page in English and in Italian from 375 to 1600 pixels wide. The writing
+help was run against a stand-in for Ollama only.
 
 ### Fixed
 - **"Engine error" with two studios, or two engine versions, on one computer.** For LoRAs loaded while the engine

@@ -4,7 +4,7 @@
 
 Uno studio locale per scrivere, ascoltare ed esportare canzoni con [ACE Music](https://acemusic.ai/) V1 Flash, con il pulsante **LoRA** per i LoRA fatti con [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer).
 
-Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, esportazioni con i metadati, un convertitore audio, mastering, tracce separate (stem), aiuto per testo e stile dal tuo Ollama e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
+Lo studio è una pagina web servita dal tuo computer. Manda le richieste al motore ufficiale di ACE Music attraverso la sua API HTTP e aggiunge quello che al motore manca: progetti, preset, segnalibri, confronto A/B, un editor della partitura, [cover](#cover), esportazioni con i metadati, un convertitore audio, mastering, tracce separate (stem), aiuto per testo e stile dal tuo Ollama e caricamento dei LoRA. L'interfaccia è in inglese; l'italiano si sceglie dal menu in alto a destra.
 
 È un progetto indipendente della comunità. Non è fatto né approvato da chi produce ACE Music e non contiene né il motore né il modello: l'installazione li scarica entrambi dalle fonti ufficiali.
 
@@ -14,7 +14,8 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 - Una scheda grafica NVIDIA. Sviluppato e provato solo su Windows 11 con una RTX 4090 (24 GB). L'installazione scarica i pesi a precisione piena (BF16); con schede con meno memoria il motore potrebbe non starci
 - Circa 10 GB di spazio su disco per i pesi del modello, qualche altro per l'ambiente Python del motore, e circa 4 GB in più solo se un LoRA sul modello di composizione va fuso in una copia del modello, oppure circa 6 GB per un LoRA sul DiT (vedi [LoRA](#lora))
 - [Pinokio](https://pinokio.co/), oppure Node.js 22.13 o successivo. Lo studio in sé non richiede pacchetti npm né Python
-- FFmpeg, per il [mastering](#mastering), la forma d'onda, le [tracce separate](#tracce-separate-stem), [convertire file audio](#converti-audio) e scrivere artista, album e copertina negli MP3 e FLAC esportati. Pinokio lo ha già; senza Pinokio mettilo nel `PATH` oppure indicalo con la variabile `FREQUENZA_FFMPEG`. Senza FFmpeg il resto dello studio funziona e queste parti dicono che cosa manca
+- FFmpeg, per le [cover](#cover), il [mastering](#mastering), la forma d'onda, le [tracce separate](#tracce-separate-stem), [convertire file audio](#converti-audio) e scrivere artista, album e copertina negli MP3 e FLAC esportati. Pinokio lo ha già; senza Pinokio mettilo nel `PATH` oppure indicalo con la variabile `FREQUENZA_FFMPEG`. Senza FFmpeg il resto dello studio funziona e queste parti dicono che cosa manca
+- Solo per le [cover](#cover) di registrazioni: [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) sullo stesso computer, con il suo trascrittore e il suo scrittore di spartiti
 - Facoltativo: circa 84 MB per Demucs, che lo studio scarica la prima volta che chiedi le [tracce separate](#tracce-separate-stem), e circa 110 MB per gli stem di ogni brano di tre minuti
 - Facoltativo: [Ollama](https://ollama.com/) sullo stesso computer con un modello a tua scelta, per l'[aiuto alla scrittura](#aiuto-alla-scrittura-e-modalità-semplice). Lo studio non lo installa e non scarica modelli
 
@@ -26,7 +27,7 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 
 **Update** aggiorna questo repository e installa l'ultimo motore ufficiale. **Reset** rimuove solo l'installazione locale del motore (e la copia scaricata di Demucs, che lo studio riprende quando chiedi gli stem); i pesi del modello, le tue canzoni con i loro master e stem, e i tuoi LoRA restano.
 
-In Pinokio i pesi stanno in `<cartella di Pinokio>/checkpoints/ACE-Music-V1-Flash`, fuori dalla cartella del launcher, così sopravvivono a una reinstallazione. Le canzoni sono in `app/data/songs`, progetti e preset in `app/data/studio.sqlite`, i LoRA in `app/data/adapters`.
+In Pinokio i pesi stanno in `<cartella di Pinokio>/checkpoints/ACE-Music-V1-Flash`, fuori dalla cartella del launcher, così sopravvivono a una reinstallazione. Le canzoni sono in `app/data/songs`, progetti e preset in `app/data/studio.sqlite`, i LoRA in `app/data/adapters`, i master in `app/data/masters`, gli stem in `app/data/stems`, le cover in `app/data/covers`.
 
 ## Uso senza Pinokio
 
@@ -43,18 +44,20 @@ node server.mjs --port 8780
 node server.mjs --port 8780 --ace-url http://127.0.0.1:23765
 ```
 
-Senza Pinokio i pesi vanno in `app/models/ACE-Music-V1-Flash`. Usa `--models <cartella>` (per entrambi i comandi) o la variabile `ACEMUSIC_MODELS` per tenerli altrove. Altre opzioni: `--out <cartella>` per le canzoni, `--studio-data <cartella>` per progetti e preset, `--staged` per caricare meno modelli insieme (più lento, senza sovrapposizione dell'anteprima). `ACEMUSIC_BIN` indica un motore installato da te, `FREQUENZA_ENGINE_DIR` la cartella `app/.engine` di un'altra copia, `FREQUENZA_FFMPEG` il percorso di FFmpeg.
+Senza Pinokio i pesi vanno in `app/models/ACE-Music-V1-Flash`. Usa `--models <cartella>` (per entrambi i comandi) o la variabile `ACEMUSIC_MODELS` per tenerli altrove. Altre opzioni: `--out <cartella>` per le canzoni, `--studio-data <cartella>` per progetti e preset, `--staged` per caricare meno modelli insieme (più lento, senza sovrapposizione dell'anteprima). `ACEMUSIC_BIN` indica un motore installato da te, `FREQUENZA_ENGINE_DIR` la cartella `app/.engine` di un'altra copia, `FREQUENZA_FFMPEG` il percorso di FFmpeg, `LUCERE_TRAINER_DIR` la cartella di Lucere AFV1 Trainer (per le [cover](#cover)).
 
 Se hai già l'archivio del motore, esegui `node engine.mjs --archive "C:\percorso\acemusic-windows-amd64.zip"` con il suo file `.sha256` accanto.
 
 ## Scrivere e ascoltare
+
+Su uno schermo largo la pagina ha tre colonne che scorrono ognuna per conto suo: la composizione, i tuoi brani e i dettagli di quello scelto. **Studio**, **Scrittura** e **Ascolto**, in alto, scelgono se vedere tutto o una parte sola; sul telefono se ne vede una alla volta. **Genera musica** e il lettore sono sempre a vista.
 
 - Scegli una canzone con testo o uno strumentale. La descrizione dice come deve suonare: stile, strumenti, atmosfera, tipo di voce. Scrivi il testo con `[Verse]`, `[Chorus]` e gli altri tag di sezione; i pulsanti li inseriscono al cursore.
 - Imposta durata e numero di varianti. In **Impostazioni avanzate** trovi BPM, tonalità, battiti per misura, seed e una partitura ABC facoltativa.
 - Ogni traccia finita si può scaricare in MP3, FLAC o WAV, rinominare e mettere tra i preferiti. Una generazione in corso si può mettere in pausa, continuare o terminare. **Rigenera da un punto** conserva l'inizio di un brano e riscrive il resto.
 - **Progetto** filtra la libreria e assegna i nuovi brani al progetto attivo. Un progetto tiene una bozza, un artista, un album e una copertina; le esportazioni dei suoi brani li portano come metadati.
 - Scegli una traccia come **A** e un'altra come **B**, poi **Confronta A/B**: il lettore mantiene la posizione quando passi dall'una all'altra.
-- **Preset personali** salva la descrizione e le impostazioni musicali. I **Segnalibri** segnano i punti di un brano a cui tornare, o da cui rigenerare.
+- **Preset**, in cima alla composizione, salva la descrizione e le impostazioni musicali. I **Segnalibri** segnano i punti di un brano a cui tornare, o da cui rigenerare.
 
 ## Libera VRAM e Ricarica il modello
 
@@ -121,6 +124,37 @@ Al modello viene spiegato come ACE Music vuole i suoi due testi: la descrizione 
 - **Scheda PDF**, tra i pulsanti di scaricamento nei dettagli del brano, crea un solo file con titolo, durata, BPM, tonalità e seed, la descrizione, il testo (nomi delle sezioni in grassetto, su due colonne se è lungo) e lo **spartito su pentagramma**: un rigo per la voce e uno per lo strumento, con chiave, armatura, metro, accordi e nomi delle sezioni. Se nella casella della partitura c'è un testo modificato, il PDF usa quello.
 - Accanto al pulsante si sceglie se scrivere i **nomi delle note** sullo spartito: «Do Re Mi» mette il nome sotto ogni nota (Sib, Fa#…) e scrive in Do Re Mi anche gli accordi (Sib/Re, Dom7) e la tonalità; «C D E» mette i nomi con le lettere. Una nota legata prende il nome una volta sola. La scelta viene ricordata.
 - Il PDF nasce nella pagina, senza programmi esterni (`app/public/songpdf.js`, `sheet.js`, `score.js`). Limiti: lo spartito è una scrittura semplice e leggibile, non un'incisione da editore (niente gruppi irregolari; un cambio di tonalità mostra solo la nuova armatura); i caratteri fuori dall'alfabeto latino (giapponese, cirillico…) diventano «?», perché si usano i caratteri standard del PDF.
+
+## L'editor della partitura
+
+Prima dell'audio Flash scrive una partitura: la melodia della voce, quella dello strumento principale e gli accordi. Nei dettagli di un brano fatto con la partitura, **Partitura** la disegna come un piano roll; **Apri l'editor** permette di cambiarla.
+
+- Un clic su un punto vuoto scrive una nota; trascinala per spostarla, trascina il suo bordo destro per cambiarne la durata, doppio clic o Canc per toglierla. La riga degli accordi si scrive a mano (C, Am7, F#m, C/E…). Puoi trasporre tutto, cambiare il tempo, aggiungere o togliere battute, annullare e ripetere.
+- **Ascolta la partitura** suona le note scritte con un suono semplice fatto dal browser. **Esporta MIDI** le salva per un altro programma.
+- **Rigenera con questa partitura** crea una nuova versione del brano; la vecchia resta com'è. **Usa nella composizione** porta la partitura nel modulo a sinistra.
+
+Flash segue la tonalità, gli accordi e le melodie lente; sulle note veloci è meno preciso. Il cursore sul brano è un orientamento, non un metronomo: nell'audio una nota può arrivare un po' prima o un po' dopo del suo posto nella partitura.
+
+## Cover
+
+**Cover**, in alto, suona una canzone che esiste già in un altro stile: stesse parole, stessa melodia, suono nuovo. Parte da un file audio (da 20 secondi a 10 minuti) oppure, con **Fanne una cover** nei dettagli di un brano, da una canzone della libreria.
+
+Flash non può ascoltare una registrazione. Lo studio fa quindi quello che farebbe un musicista: scrive le parole e lo spartito della canzone, e dà a Flash queste due cose insieme alla descrizione del nuovo stile. Il suono e la voce dell'originale non vengono copiati e non arrivano al motore.
+
+1. **La canzone.** Scegli il file audio e premi **Apri la canzone**, poi falla ascoltare. Il primo modello scrive il testo, il secondo lo spartito.
+2. **Controlla testo e spartito.** È qui che una cover riesce o no: una parola sentita male verrà cantata male. Correggi il testo nella casella e lo spartito nell'editor. Puoi anche spostare tutto di qualche semitono, o solo la voce di un'ottava.
+3. **Descrivi il nuovo stile.** Solo come deve suonare la cover: genere, voce, strumenti, atmosfera. Tempo e tonalità vengono dallo spartito. I LoRA in uso valgono come sempre.
+4. **Genera la cover.** Finisce nella libreria come un brano nuovo.
+
+**Che cosa serve.** I due modelli che ascoltano sono quelli di [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer): il trainer deve quindi essere sullo stesso computer, con il *trascrittore* (testi, 6,2 GB) e lo *scrittore di spartiti* (3 GB) scaricati dalla sua pagina di preparazione. Per questo lo studio non scarica niente. Cerca una cartella con il nome del trainer accanto alla propria e fino a tre livelli sopra, e dove punta la tua cartella dei LoRA; se è altrove, indica la sua cartella con la variabile `LUCERE_TRAINER_DIR`. Un brano fatto dallo studio con la partitura non ha bisogno dell'ascolto. Serve anche FFmpeg.
+
+**La scheda video.** Il testo richiede circa 8,5 GB di memoria video e lo spartito circa 6,5 GB. Quando il motore musicale ne lascia troppo poca, lo studio lo ferma per il tempo dell'ascolto e poi lo riaccende da solo. Non lo fa mentre un brano è in lavorazione.
+
+**Che cosa è stato misurato**, su una RTX 4090. L'ascolto di una canzone di un minuto è durato 17 secondi e quello di una di quattro minuti e mezzo 27, più circa un minuto per riaccendere il motore. Nella prima cover confrontata con il suo originale, la melodia è rimasta quella dell'originale in 41–44 battute su 44. È una canzone sola: quanto una cover resta vicina dipende da quanto bene la canzone è stata sentita, e le melodie veloci o molto ornate vengono meno precise.
+
+**Diritti e licenze.** Per pubblicare la cover di una canzone non tua serve il permesso di chi ne ha i diritti. I pesi dello scrittore di spartiti, *SheetSage2-Refined*, sono distribuiti con licenza **CC BY-NC 4.0**: solo uso non commerciale.
+
+Le cover stanno in `app/data/covers`, ognuna con la sua copia della registrazione; **Elimina** nell'elenco le toglie.
 
 ## LoRA
 
@@ -231,6 +265,13 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /studio/stems/ID` | Avvia la separazione di un brano e risponde subito (intestazione `X-Studio: stems`) |
 | `POST /studio/stems/cancel`, `POST /studio/stems/ID/remove` | Ferma la separazione; elimina gli stem di un brano |
 | `GET /studio/stems/ID/vocals` | Uno stem in FLAC (`vocals`, `drums`, `bass`, `other`); con `?download=Nome&format=mp3` come download, dove `instrumental` è il brano senza la voce |
+| `GET /studio/cover` | Cover: se c'è FFmpeg (`available`), i modelli di ascolto trovati (`kit`), la cover in ascolto (`busy`) e l'elenco `covers` |
+| `POST /studio/cover?title=Nome` | Apre una cover dal file audio mandato come corpo (intestazione `X-Studio: cover`); risponde con `cover` e il suo `id` |
+| `POST /studio/cover/song/ID` | Apre una cover da un brano della libreria (corpo JSON con `title`, `lyrics`, `score`, `instrumental`) |
+| `GET /studio/cover/COVER` | `cover`: testo, spartito, note e scelte; `job`: a che punto è l'ascolto; `error` |
+| `POST /studio/cover/COVER/listen`, `POST /studio/cover/cancel` | Fa ascoltare la canzone per quello che manca, e risponde subito; ferma l'ascolto |
+| `POST /studio/cover/COVER/save` | Conserva le correzioni: `lyrics`, `score`, `title`, `caption`, `instrumental`, `steps` (semitoni, da −12 a 12), `octave` (da −1 a 1, solo la voce) |
+| `POST /studio/cover/COVER/remove`, `GET /studio/cover/COVER/audio` | Elimina la cover; suona l'originale. La cover vera e propria è una normale `POST /api/sessions` con `abc: true`, lo `score`, i `lyrics` e la nuova `caption` |
 | `GET /studio/writer` | L'aiuto alla scrittura: le sue `settings`, se Ollama risponde (`reachable`), i suoi `models` e le `languages` proposte |
 | `POST /studio/writer/settings` | Salva `url`, `model` e `device` (`cpu` o `auto`) (intestazione `X-Studio: writer`) |
 | `POST /studio/writer/caption` | Fa scrivere al modello la descrizione (anche `/lyrics`, `/fix`, `/song`; intestazione `X-Studio: writer`; corpo JSON con `idea`, `language`, `duration`, `instrumental`, `title`, `caption`, `lyrics`). La risposta è a righe JSON: `{"text": …}` mentre scrive, poi `{"done": …}` oppure `{"error": …}` |
@@ -260,6 +301,23 @@ const sent = await fetch(base + "/studio/convert?format=mp3&quality=320", {
   method: "POST", headers: { "X-Studio": "convert", "Content-Type": "application/octet-stream" }, body: file
 });
 const mp3 = await (await fetch(base + "/studio/convert?get=" + (await sent.json()).id)).blob();
+
+// Cover: manda una registrazione, falla ascoltare, poi generala in un altro stile
+const studio = { "X-Studio": "cover" }, pause = () => new Promise(done => setTimeout(done, 2000));
+let heard = await (await fetch(base + "/studio/cover?title=My%20song", {
+  method: "POST", headers: { ...studio, "Content-Type": "application/octet-stream" }, body: file
+})).json();
+const one = base + "/studio/cover/" + heard.cover.id;
+await fetch(one + "/listen", { method: "POST", headers: { ...studio, "Content-Type": "application/json" }, body: "{}" });
+do { await pause(); heard = await (await fetch(one)).json(); } while (heard.busy);
+if (heard.error) throw new Error(heard.error);
+// il motore può essere stato spento per l'ascolto: aspetta che torni
+while ((await (await fetch(base + "/studio/status")).json()).readiness !== "ready") await pause();
+await fetch(base + "/api/sessions", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ title: "My song (cover)", caption: "Dark synthwave, deep male vocal, analog bass",
+    lyrics: heard.cover.lyrics, score: heard.cover.score, abc: true, duration: Math.round(heard.cover.seconds) })
+});
 ```
 
 ### Python
@@ -291,6 +349,30 @@ with urlopen(request) as response:
     converted = json.load(response)["id"]
 with urlopen(base + "/studio/convert?get=" + converted) as response, open("brano.mp3", "wb") as target:
     target.write(response.read())
+
+# Cover: manda una registrazione, falla ascoltare, poi generala in un altro stile
+import time
+with open("brano.flac", "rb") as source:
+    request = Request(base + "/studio/cover?title=My%20song", data=source.read(), method="POST",
+                      headers={"X-Studio": "cover", "Content-Type": "application/octet-stream"})
+with urlopen(request) as response:
+    cover = json.load(response)["cover"]["id"]
+post(f"/studio/cover/{cover}/listen", {}, {"X-Studio": "cover"})
+while True:
+    time.sleep(2)
+    with urlopen(f"{base}/studio/cover/{cover}") as response:
+        heard = json.load(response)
+    if heard["busy"]:
+        continue
+    if heard["error"]:
+        raise RuntimeError(heard["error"])
+    # il motore può essere stato spento per l'ascolto: aspetta che torni
+    with urlopen(base + "/studio/status") as response:
+        if json.load(response)["readiness"] == "ready":
+            break
+song = heard["cover"]
+post("/api/sessions", {"title": "My song (cover)", "caption": "Dark synthwave, deep male vocal, analog bass",
+                       "lyrics": song["lyrics"], "score": song["score"], "abc": True, "duration": round(song["seconds"])})
 ```
 
 ### Curl
@@ -313,6 +395,11 @@ curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/kit
 curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/ID
 curl http://127.0.0.1:8780/studio/stems/ID
 curl "http://127.0.0.1:8780/studio/stems/ID/instrumental?download=Brano&format=flac" -o brano-strumentale.flac
+
+# cover: manda una registrazione, falla ascoltare, leggi testo e spartito con l'id della risposta
+curl -X POST -H "X-Studio: cover" -H "Content-Type: application/octet-stream" --data-binary @brano.flac "http://127.0.0.1:8780/studio/cover?title=My%20song"
+curl -X POST -H "X-Studio: cover" -H "Content-Type: application/json" -d '{}' http://127.0.0.1:8780/studio/cover/COVER/listen
+curl http://127.0.0.1:8780/studio/cover/COVER
 
 # aiuto alla scrittura: scegli uno dei modelli del tuo Ollama, poi fagli scrivere un testo da un'idea
 curl -X POST -H "X-Studio: writer" -H "Content-Type: application/json" -d '{"url":"http://127.0.0.1:11434","model":"NOME-DEL-TUO-MODELLO","device":"cpu"}' http://127.0.0.1:8780/studio/writer/settings
@@ -345,7 +432,7 @@ cd app
 node --test
 ```
 
-I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Non avviano il motore e non eseguono FFmpeg. Mastering, forma d'onda, stem e aiuto alla scrittura non hanno ancora test in questo repository.
+I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Coprono anche lettura, scrittura e trasposizione delle partiture, le cover (file, controlli, memoria necessaria), le impostazioni del mastering, la forma d'onda, gli stem e l'aiuto alla scrittura, con un Ollama finto. Quelli che richiedono FFmpeg o Demucs vengono saltati se mancano. Nessuno avvia il motore musicale o i modelli di ascolto.
 
 La scelta dei passi di un LoRA sul suono ha un controllo suo, da eseguire con il Python del motore su un piccolo modello inventato (non serve la scheda video): `python -I tests/dit_lora_window_test.py` da `app`. A ogni chiamata del modello controlla quali pesi sono al loro posto.
 

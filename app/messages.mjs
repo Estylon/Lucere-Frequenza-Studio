@@ -117,7 +117,49 @@ const en = {
   'writer.choose': 'Choose a model first, in the settings of the writing help.',
   'writer.busy': 'Already writing: wait for it to finish, or stop it.',
   'writer.offline': 'Ollama does not answer at {0}: start it and try again.',
-  'writer.failed': 'The writing did not succeed: {0}.'
+  'writer.failed': 'The writing did not succeed: {0}.',
+
+  'covers.invalid': 'This cover is not valid.',
+  'covers.gone': 'This cover is no longer there.',
+  'covers.no-trainer': 'To listen to a song the studio uses the programs of Lucere AFV1 Trainer, and it cannot find its folder. With the lyrics and an ABC score of your own a cover needs no listening: a song of the library already has both.',
+  'covers.no-models': 'The trainer is there, but without the two programs that listen: the one that writes the lyrics (ACE-Step Transcriber) and the one that writes the score (SheetSage2-Refined). They are downloaded from the trainer’s data page.',
+  'covers.no-transcriber': 'The trainer lacks the program that writes the lyrics (ACE-Step Transcriber): it is downloaded from its data page. You can also paste the lyrics yourself.',
+  'covers.no-transcription': 'The trainer lacks the program that writes the score (SheetSage2-Refined): it is downloaded from its data page.',
+  'covers.trainer-silent': 'The programs of Lucere AFV1 Trainer do not answer: open the trainer at least once, then try again.',
+  'covers.heard-no-words': 'No sung words were heard: the song is marked as instrumental. If it is not, write the lyrics yourself.',
+  'covers.heard-too-long': 'The lyrics are longer than the program can write: the end is missing, add it yourself.',
+  'covers.heard-again': 'The program got stuck repeating a passage and was started again: check the lyrics.',
+  'covers.heard-cut': 'The program got stuck repeating a passage: the repetitions were cut, check the end of the lyrics.',
+  'covers.heard-no-chords': 'In much of the song the chords were not recognised: the cover will keep mostly its tune.',
+  'covers.heard-no-voice': 'The voice could not be told apart from the instruments, so there is no score.',
+  'covers.heard-unusable': 'The score came out unusable.',
+  'covers.heard-no-memory': 'There is not enough free memory on the graphics card.',
+  'covers.heard-full': 'The memory of the graphics card filled up: close the programs that use it and try again.',
+  'covers.score-missing': 'The score cannot be used: it is empty.',
+  'covers.score-no-bars': 'The score cannot be used: there are no bars in it.',
+  'covers.score-no-notes': 'The score cannot be used: there are no notes in it.',
+  'covers.trimmed': 'The words about the original arrangement were taken out of the section names: they would pull the cover towards the sound it started from.',
+  'covers.unreadable': 'There is no audio in this file that FFmpeg can read.',
+  'covers.short': 'The song must last at least {0} seconds.',
+  'covers.long': 'The song lasts more than ten minutes, the most Flash can write: cut it and try again.',
+  'covers.file-large': 'The file is too large: the limit is 2 GB.',
+  'covers.file-empty': 'The file is empty.',
+  'covers.text': 'Text not valid or too long.',
+  'covers.transpose': 'Transposition not valid.',
+  'covers.busy-here': 'This song is still being listened to: stop the listening first.',
+  'covers.listening': 'This song is already being listened to.',
+  'covers.listening-other': 'Another song is being listened to: wait for it to finish.',
+  'covers.complete': 'This song already has lyrics and score.',
+  'covers.training': 'The trainer is training ({0}): listening to a song now could make it fail. Try again when it has finished.',
+  'covers.no-nvidia': 'The memory of the graphics card cannot be read: listening to a song needs an NVIDIA card.',
+  'covers.engine-busy': 'To listen, the studio has to switch the engine off, but a song is being made or is waiting: wait for it to finish.',
+  'covers.shortage': '{0} GB must be free on the graphics card and there are {1}: close the program that is using it (a training, for instance) and try again.',
+  'covers.interrupted': 'The listening was interrupted: {0}',
+  'covers.no-audio': 'The audio of this cover is no longer there.',
+  'covers.holds-engine': 'A song is being listened to for a cover: the engine starts again by itself as soon as it is done.',
+  'covers.ffmpeg': 'Covers need FFmpeg, and the studio did not find it.',
+  'covers.engine': 'To take a song from the library the engine must be running: that is where the studio finds its audio.',
+  'covers.song-no-audio': 'This song has no audio yet.'
 };
 
 const it = {
@@ -237,7 +279,49 @@ const it = {
   'writer.choose': 'Scegli prima un modello nelle impostazioni dell’aiuto alla scrittura.',
   'writer.busy': 'Sto già scrivendo: attendi che finisca, oppure fermalo.',
   'writer.offline': 'Ollama non risponde a {0}: avvialo e riprova.',
-  'writer.failed': 'La scrittura non è riuscita: {0}.'
+  'writer.failed': 'La scrittura non è riuscita: {0}.',
+
+  'covers.invalid': 'Cover non valida.',
+  'covers.gone': 'Questa cover non c’è più.',
+  'covers.no-trainer': 'Per ascoltare una canzone lo studio usa i programmi di Lucere AFV1 Trainer, e non trova la sua cartella. Con un testo e una partitura ABC tuoi la cover non ha bisogno dell’ascolto: un brano della libreria li ha già.',
+  'covers.no-models': 'Il trainer c’è, ma senza i due programmi che ascoltano: quello che scrive il testo (ACE-Step Transcriber) e quello che scrive lo spartito (SheetSage2-Refined). Si scaricano dalla pagina dei dati del trainer.',
+  'covers.no-transcriber': 'Nel trainer manca il programma che scrive il testo (ACE-Step Transcriber): si scarica dalla sua pagina dei dati. Il testo puoi anche incollarlo tu.',
+  'covers.no-transcription': 'Nel trainer manca il programma che scrive lo spartito (SheetSage2-Refined): si scarica dalla sua pagina dei dati.',
+  'covers.trainer-silent': 'I programmi di Lucere AFV1 Trainer non rispondono: apri il trainer almeno una volta, poi riprova.',
+  'covers.heard-no-words': 'Non ho sentito parole cantate: la canzone è segnata come strumentale. Se non lo è, scrivi tu il testo.',
+  'covers.heard-too-long': 'Il testo è più lungo di quello che il programma riesce a scrivere: manca la fine, aggiungila tu.',
+  'covers.heard-again': 'Il programma si era incantato su un passaggio e l’ho fatto ripartire: ricontrolla il testo.',
+  'covers.heard-cut': 'Il programma si è incantato su un passaggio: ho tagliato le ripetizioni, controlla la fine del testo.',
+  'covers.heard-no-chords': 'In buona parte della canzone non ho riconosciuto gli accordi: la cover ne terrà soprattutto la melodia.',
+  'covers.heard-no-voice': 'Non sono riuscito a distinguere la voce dagli strumenti, quindi niente spartito.',
+  'covers.heard-unusable': 'Lo spartito è uscito inutilizzabile.',
+  'covers.heard-no-memory': 'La memoria libera della scheda video non basta.',
+  'covers.heard-full': 'La memoria della scheda video si è riempita: chiudi i programmi che la usano e riprova.',
+  'covers.score-missing': 'Lo spartito non si può usare: è vuoto.',
+  'covers.score-no-bars': 'Lo spartito non si può usare: non ci sono battute.',
+  'covers.score-no-notes': 'Lo spartito non si può usare: non ci sono note.',
+  'covers.trimmed': 'Dai nomi delle sezioni ho tolto le parole sull’arrangiamento originale: tirerebbero la cover verso il suono di partenza.',
+  'covers.unreadable': 'In questo file non c’è un audio che FFmpeg riesca a leggere.',
+  'covers.short': 'La canzone deve durare almeno {0} secondi.',
+  'covers.long': 'La canzone dura più di dieci minuti, che è il massimo per Flash: tagliala e riprova.',
+  'covers.file-large': 'Il file è troppo grande: il limite è 2 GB.',
+  'covers.file-empty': 'Il file è vuoto.',
+  'covers.text': 'Testo non valido o troppo lungo.',
+  'covers.transpose': 'Trasposizione non valida.',
+  'covers.busy-here': 'Sto ancora ascoltando questa canzone: ferma prima l’ascolto.',
+  'covers.listening': 'Sto già ascoltando questa canzone.',
+  'covers.listening-other': 'Sto già ascoltando un’altra canzone: attendi che finisca.',
+  'covers.complete': 'Di questa canzone ci sono già testo e spartito.',
+  'covers.training': 'Il trainer sta facendo un training ({0}): ascoltare ora una canzone potrebbe farlo fallire. Riprova quando ha finito.',
+  'covers.no-nvidia': 'Non riesco a leggere la memoria della scheda video: per ascoltare una canzone serve una scheda NVIDIA.',
+  'covers.engine-busy': 'Per ascoltare devo spegnere il motore, ma c’è una canzone in generazione o in coda: attendi che finisca.',
+  'covers.shortage': 'Servono {0} GB liberi sulla scheda video e ce ne sono {1}: chiudi il programma che la sta usando (un training, per esempio) e riprova.',
+  'covers.interrupted': 'L’ascolto si è interrotto: {0}',
+  'covers.no-audio': 'L’audio di questa cover non c’è più.',
+  'covers.holds-engine': 'Sto ascoltando una canzone per una cover: il motore si riaccende da solo appena ho finito.',
+  'covers.ffmpeg': 'Per le cover serve FFmpeg, e lo studio non l’ha trovato.',
+  'covers.engine': 'Per prendere un brano dalla libreria serve il motore acceso: è lì che lo studio ne trova l’audio.',
+  'covers.song-no-audio': 'Questo brano non ha ancora un audio.'
 };
 
 export const catalogs = { en, it };
@@ -247,6 +331,7 @@ export const note = (key, ...args) => ({ key, args });
 
 export function localize(lang, value) {
   if (value === null || value === undefined) return '';
+  if (typeof value === 'number' && !Number.isInteger(value)) return value.toLocaleString(lang);   // 8.5 or 8,5
   if (typeof value !== 'object') return String(value);
   if (!value.key) return value.message || '';
   const template = (catalogs[lang] || en)[value.key] ?? en[value.key] ?? value.key;

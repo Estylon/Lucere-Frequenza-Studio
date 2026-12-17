@@ -2,6 +2,20 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
+## 1.4.1 (2026-12-17)
+
+### Fixed
+- **A stray "n" in transcribed lyrics.** On some songs the transcriber writes the letter "n" at the start of a line in
+  place of a line break, so that whole verses come out on one long line. When that happens (at least three such
+  letters, on long lines) it is given its own answer back up to the first stray letter, with a real line break there,
+  and goes on from there; if it gets stuck instead, the stray letters themselves become line breaks (`listener.mjs`).
+- The Italian README now describes the Cover window of 1.4.0: the description of the original, the three listening
+  models and where they can be, and the `/studio/cover/folder` route.
+
+What was run for this version, on Windows 11 with an RTX 4090: lyrics of nine Italian songs with the real transcriber
+(four had come out with the stray letter; all four came out split into lines, the other five as before), and a full
+listening (lyrics, description and score) of one song of 3:23 on a separate instance; `node --test`.
+
 ## 1.4.0 (2026-12-16)
 
 ### Added

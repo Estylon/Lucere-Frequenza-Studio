@@ -96,9 +96,40 @@ const lyricsPrompt = '*Task* Transcribe this audio in detail', stylePrompt = '*T
 const lyricsTokens = 2048;
 const freer = [[0.4, 1.2], [0.7, 1.3], [1.0, 1.5]];       // temperature, repeat penalty: each time freer to move on
 
-// ask(prompt, tokens, sampling) answers { text, cut: did it reach the limit? }. The notes are the trainer's words.
+// In some songs (Italian ones, so far) the transcriber writes the "n" of a lost "\n" where a line should end: "a casa nti
+// aspetto" for "a casa / Ti aspetto". A few words of some dialects do begin with an "n" and a consonant, but they do not
+// make lines as long as two or three put together.
+const stray = /(?<=\S) +n(?=[bcdfghjklmnpqrstvwxz]['’\p{L}])/u;
+export function strayBreaks(text) {
+  const lines = text.split('\n').filter(line => stray.test(line)), count = text.split(stray).length - 1;
+  return count >= 3 && lines.reduce((sum, line) => sum + line.length, 0) / lines.length >= 45;
+}
+// Such a transcript is written again from the first stray letter on: the model is given its own answer up to there, with
+// the line ended properly, and goes on in the same way. Taking the letters out is not enough, because "ne" may be "e"
+// with a stray letter or the word "ne"; that is done only where the model gets stuck. Answers { text, unsure }.
+async function mend(ask, text, sampling) {
+  for (let round = 0; round < 5; round++) {
+    const found = stray.exec(text);
+    if (!found) return { text, unsure: false };
+    const end = found.index + found[0].length;
+    const again = await ask(lyricsPrompt, lyricsTokens, sampling, text.slice(0, found.index) + '\n' + text[end].toUpperCase());
+    if (again.cut) break;
+    text = again.text;
+  }
+  return { text: text.replace(new RegExp(stray.source + '(.)', 'gu'), (_, letter) => '\n' + letter.toUpperCase()), unsure: stray.test(text) };
+}
+
+// ask(prompt, tokens, sampling, begun) answers { text, cut: did it reach the limit? }; `begun` is the start of the answer,
+// when the model only has to go on from there, and `text` is always the whole. The notes are the trainer's words.
+const greedy = { temperature: 0, top_k: 1, repeat_penalty: 1.05 };
 export async function writeLyrics(ask) {
-  const first = await ask(lyricsPrompt, lyricsTokens, { temperature: 0, top_k: 1, repeat_penalty: 1.05 });
+  const heard = await transcribe(ask);
+  if (!strayBreaks(heard.text)) return heard;
+  const { text, unsure } = await mend(ask, heard.text, greedy);
+  return { text, notes: unsure && !heard.notes.length ? ['the transcriber got stuck repeating a passage and was asked again'] : heard.notes };
+}
+async function transcribe(ask) {
+  const first = await ask(lyricsPrompt, lyricsTokens, greedy);
   if (!first.cut) return { text: first.text, notes: [] };
   const short = cutLoop(first.text);
   if (short === null) return { text: first.text.slice(0, Math.max(0, first.text.lastIndexOf('\n')) || undefined), notes: ['longer than the transcriber can write'] };
@@ -171,9 +202,10 @@ export async function hear({ step, song, files, server, layers, log, hold = () =
       }
       loaded();
       const audio = wavFile(samples).toString('base64');
-      const ask = async (prompt, max_tokens, sampling) => {
+      const ask = async (prompt, max_tokens, sampling, begun = '') => {
         const body = JSON.stringify({
-          messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: audio, format: 'wav' } }, { type: 'text', text: prompt }] }],
+          messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: audio, format: 'wav' } }, { type: 'text', text: prompt }] },
+            ...(begun ? [{ role: 'assistant', content: begun }] : [])],
           max_tokens, seed: 4242, stream: false, cache_prompt: false, ...sampling
         });
         for (let tries = 1; ; tries++) {
@@ -192,8 +224,9 @@ export async function hear({ step, song, files, server, layers, log, hold = () =
           }
           const said = await answer.text();
           if (!answer.ok) throw new Error('the engine of the model answered ' + answer.status + ': ' + said.slice(0, 200));
-          const choice = JSON.parse(said).choices[0];
-          return { text: String(choice.message.content || ''), cut: choice.finish_reason === 'length' };
+          const choice = JSON.parse(said).choices[0], text = String(choice.message.content || '');
+          // this engine repeats `begun`, others may not
+          return { text: text.startsWith(begun) ? text : begun + text, cut: choice.finish_reason === 'length' };
         }
       };
       return await (step === 'lyrics' ? writeLyrics : writeStyle)(ask);

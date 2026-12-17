@@ -141,14 +141,30 @@ Flash segue la tonalità, gli accordi e le melodie lente; sulle note veloci è m
 
 Flash non può ascoltare una registrazione. Lo studio fa quindi quello che farebbe un musicista: scrive le parole e lo spartito della canzone, e dà a Flash queste due cose insieme alla descrizione del nuovo stile. Il suono e la voce dell'originale non vengono copiati e non arrivano al motore.
 
-1. **La canzone.** Scegli il file audio e premi **Apri la canzone**, poi falla ascoltare. Il primo modello scrive il testo, il secondo lo spartito.
-2. **Controlla testo e spartito.** È qui che una cover riesce o no: una parola sentita male verrà cantata male. Correggi il testo nella casella e lo spartito nell'editor. Puoi anche spostare tutto di qualche semitono, o solo la voce di un'ottava.
-3. **Descrivi il nuovo stile.** Solo come deve suonare la cover: genere, voce, strumenti, atmosfera. Tempo e tonalità vengono dallo spartito. I LoRA in uso valgono come sempre.
+1. **La canzone.** Scegli il file audio e premi **Apri la canzone**, poi falla ascoltare. Un modello scrive il testo, un altro lo spartito.
+2. **Controlla testo e spartito.** È qui che una cover riesce o no: una parola sentita male verrà cantata male. Correggi il testo nella casella e lo spartito nell'editor; **Scrivilo ascoltando** riscrive il testo da capo. Puoi anche spostare tutto di qualche semitono, o solo la voce di un'ottava.
+3. **Descrivi il nuovo stile.** Solo come deve suonare la cover: genere, voce, strumenti, atmosfera. **Descrivi l'originale** fa scrivere a un terzo modello, in inglese, come suona la canzone da cui sei partito. È un punto di partenza da cambiare, non una descrizione da tenere: lasciata così, la cover cercherà di suonare come l'originale, e la finestra te lo ricorda. Tempo e tonalità vengono dallo spartito. I LoRA in uso valgono come sempre.
 4. **Genera la cover.** Finisce nella libreria come un brano nuovo.
 
-**Che cosa serve.** I due modelli che ascoltano sono quelli di [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer): il trainer deve quindi essere sullo stesso computer, con il *trascrittore* (testi, 6,2 GB) e lo *scrittore di spartiti* (3 GB) scaricati dalla sua pagina di preparazione. Per questo lo studio non scarica niente. Cerca una cartella con il nome del trainer accanto alla propria e fino a tre livelli sopra, e dove punta la tua cartella dei LoRA; se è altrove, indica la sua cartella con la variabile `LUCERE_TRAINER_DIR`. Un brano fatto dallo studio con la partitura non ha bisogno dell'ascolto. Serve anche FFmpeg.
+**Che cosa serve.** Ascoltano tre modelli. Lo studio non ne scarica nessuno: usa quelli che trova sul computer.
 
-**La scheda video.** Il testo richiede circa 8,5 GB di memoria video e lo spartito circa 6,5 GB. Quando il motore musicale ne lascia troppo poca, lo studio lo ferma per il tempo dell'ascolto e poi lo riaccende da solo. Non lo fa mentre un brano è in lavorazione.
+| Modello | Che cosa scrive | Dove può stare |
+|---|---|---|
+| ACE-Step Transcriber | il testo | nel trainer, o in una cartella che indichi tu |
+| ACE-Step Captioner | una descrizione di come suona la canzone | nel trainer, o in una cartella che indichi tu |
+| SheetSage2-Refined | lo spartito | solo nel trainer |
+
+Il posto più semplice è [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer), che li ha tutti e tre: la sua pagina Preparazione li scarica (il trascrittore pesa 6,2 GB, il captioner altrettanto, lo scrittore di spartiti 3 GB). Lo studio cerca una cartella con il nome del trainer accanto alla sua e fino a tre livelli più in alto, e dove punta la tua cartella dei LoRA; la variabile `LUCERE_TRAINER_DIR` può indicarla anche lei.
+
+**Modelli che ascoltano**, in fondo alla finestra, mostra cosa è stato trovato e permette di indicare un'altra cartella: un altro trainer, oppure una cartella con il trascrittore e il captioner in formato GGUF, ciascuno con il suo file `mmproj` (vengono cercate anche le sottocartelle, fino a tre livelli). Sono pubblicati come [`Esty/acestep-transcriber-GGUF`](https://huggingface.co/Esty/acestep-transcriber-GGUF) e [`dernet/acestep-captioner-GGUF`](https://huggingface.co/dernet/acestep-captioner-GGUF). Le versioni complete `safetensors` qui non funzionano.
+
+I due girano in `llama-server` di llama.cpp. Lo studio preferisce quello del trainer (Windows), che ha tre correzioni al modo in cui viene letto l'audio. Un llama.cpp normale funziona, e lo studio lo usa, con un avviso, quando non ce n'è un altro; ma nella nostra prova con la build `b12977` ha sbagliato molte parole e ha descritto una ballata per pianoforte e violoncello come musica elettronica. Il programma che trova in una cartella viene eseguito, quindi indica solo cartelle di cui ti fidi.
+
+**Una "n" al posto dell'a capo.** Su alcune canzoni il trascrittore scrive la lettera "n" all'inizio di una riga dove dovrebbe andare a capo, così strofe intere escono su una sola riga lunga. Lo studio se ne accorge (almeno tre di queste lettere, su righe lunghe), ridà al modello la sua stessa risposta fino alla prima di esse con un vero a capo al suo posto, e lo lascia continuare da lì. Nella nostra prova su nove canzoni italiane quattro venivano così; con questa correzione tutte e quattro sono andate a capo come si deve, senza lettere in più, e le altre cinque sono uscite come prima.
+
+Un brano fatto dallo studio con uno spartito non ha bisogno di ascolto. Serve anche FFmpeg.
+
+**La scheda video.** Testo e descrizione richiedono circa 8,5 GB di memoria video ciascuno, uno dopo l'altro, e lo spartito circa 6,5 GB; sulle schede con meno memoria una parte dei primi due resta nella memoria del computer. Quando il motore musicale ne lascia troppo poca, lo studio lo ferma per il tempo dell'ascolto e poi lo riaccende da solo. Non lo fa mentre un brano è in lavorazione.
 
 **Che cosa è stato misurato**, su una RTX 4090. L'ascolto di una canzone di un minuto è durato 17 secondi e quello di una di quattro minuti e mezzo 27, più circa un minuto per riaccendere il motore. Nella prima cover confrontata con il suo originale, la melodia è rimasta quella dell'originale in 41–44 battute su 44. È una canzone sola: quanto una cover resta vicina dipende da quanto bene la canzone è stata sentita, e le melodie veloci o molto ornate vengono meno precise.
 
@@ -269,7 +285,8 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /studio/cover?title=Nome` | Apre una cover dal file audio mandato come corpo (intestazione `X-Studio: cover`); risponde con `cover` e il suo `id` |
 | `POST /studio/cover/song/ID` | Apre una cover da un brano della libreria (corpo JSON con `title`, `lyrics`, `score`, `instrumental`) |
 | `GET /studio/cover/COVER` | `cover`: testo, spartito, note e scelte; `job`: a che punto è l'ascolto; `error` |
-| `POST /studio/cover/COVER/listen`, `POST /studio/cover/cancel` | Fa ascoltare la canzone per quello che manca, e risponde subito; ferma l'ascolto |
+| `POST /studio/cover/COVER/listen`, `POST /studio/cover/cancel` | Fa ascoltare la canzone e risponde subito: `{}` per il testo e lo spartito che mancano, `{"steps":["lyrics","style","score"]}` per dire cosa scrivere, anche sopra quello che c'è (`style` riempie `caption`); ferma l'ascolto |
+| `POST /studio/cover/folder` | Indica la cartella dei modelli che ascoltano: `{"folder":"D:\\Modelli"}`; un testo vuoto torna a quella che trova lo studio |
 | `POST /studio/cover/COVER/save` | Conserva le correzioni: `lyrics`, `score`, `title`, `caption`, `instrumental`, `steps` (semitoni, da −12 a 12), `octave` (da −1 a 1, solo la voce) |
 | `POST /studio/cover/COVER/remove`, `GET /studio/cover/COVER/audio` | Elimina la cover; suona l'originale. La cover vera e propria è una normale `POST /api/sessions` con `abc: true`, lo `score`, i `lyrics` e la nuova `caption` |
 | `GET /studio/writer` | L'aiuto alla scrittura: le sue `settings`, se Ollama risponde (`reachable`), i suoi `models` e le `languages` proposte |

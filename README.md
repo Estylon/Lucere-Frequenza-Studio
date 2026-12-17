@@ -160,6 +160,8 @@ The simplest place is [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AF
 
 The two run in llama.cpp's `llama-server`. The studio prefers the trainer's (Windows), which has three corrections to the way audio is read. An ordinary llama.cpp works, and the studio uses it, with a warning, when there is no other; but in our trial with build `b12977` it got many words wrong and described a ballad for piano and cello as electronic music. The program it finds in a folder is run, so name only folders you trust.
 
+**A stray "n" in the lyrics.** On some songs the transcriber writes the letter "n" at the start of a line where a new line should begin, so that whole verses come out on one long line. The studio notices (at least three such letters, on long lines), gives the model its own answer back up to the first one with a real line break in its place, and lets it go on from there. In our trial on nine Italian songs four came out like that; with this correction all four were split into lines with no stray letter left, and the other five came out as before.
+
 A song made by the studio with a score needs no listening. FFmpeg is needed too.
 
 **The graphics card.** Lyrics and description need about 8.5 GB of video memory each, one after the other, and the score about 6.5 GB; on cards with less memory a part of the first two stays in the computer's memory. When the music engine leaves too little, the studio stops it for the listening and starts it again by itself afterwards. It does not do this while a song is being made.

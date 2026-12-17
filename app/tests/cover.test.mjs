@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canTag } from '../media.mjs';
 import { chooseFolder, coverFacts, coverKit, coverList, explained, listen, makeCover, memoryNeeded, readLyrics, removeCover, saveCover, scoreProblem, spokenCover, spokenKit, take, uploaded } from '../cover.mjs';
-import { cutLoop, findListeners, roomFor, wavFile, writeLyrics, writeStyle } from '../listener.mjs';
+import { cutLoop, findListeners, roomFor, strayBreaks, wavFile, writeLyrics, writeStyle } from '../listener.mjs';
 import { localize } from '../messages.mjs';
 import { arrange, lengthOf, movedKey, planOf } from '../public/cover.js';
 import * as kit from '../public/score.js';
@@ -112,6 +112,22 @@ test('a transcriber stuck on a passage is asked again, then its loop is cut', as
   assert.equal((await writeStyle(async () => ({ text: 'A slow\nballad. With a pia', cut: true }))).text, 'A slow ballad.');
   await assert.rejects(writeStyle(async () => ({ text: ' ', cut: false })));
   assert.equal(wavFile(Buffer.alloc(8)).length, 52);
+});
+
+test('line breaks that came out as a stray "n" are put right by having the model go on from the first', async () => {
+  const good = '# Lyrics\n[Verse]\nQuesta sera resto qui da solo\nCon la finestra aperta sul cortile\nE conto le luci dei palazzi\nSenza trovare la tua\nNe resta una sola';
+  const broken = '# Lyrics\n[Verse]\nQuesta sera resto qui da solo ncon la finestra aperta sul cortile ne conto le luci dei palazzi nsenza trovare la tua nper ora';
+  assert.equal(strayBreaks(good), false);
+  assert.equal(strayBreaks(broken), true);
+  assert.equal(strayBreaks('Nce vo tiempo\na sera nce sta\ne dimme nce sta\npo nce sta'), false);      // short lines: a dialect
+  const asked = [], answers = [{ text: broken, cut: false }, { text: good, cut: false }];
+  const mended = await writeLyrics(async (prompt, tokens, sampling, begun) => { asked.push(begun); return answers.shift(); });
+  assert.deepEqual(mended, { text: good, notes: [] });
+  assert.deepEqual(asked, [undefined, '# Lyrics\n[Verse]\nQuesta sera resto qui da solo\nC']);
+  const stuck = [{ text: broken, cut: false }, { text: 'x', cut: true }];
+  const plain = await writeLyrics(async () => stuck.shift());
+  assert.ok(plain.text.includes('da solo\nCon la') && plain.text.endsWith('la tua\nPer ora'));
+  assert.equal(plain.notes.length, 1);
 });
 
 test('what is heard goes in the cover: words again without their old notes, the description as a start', () => {

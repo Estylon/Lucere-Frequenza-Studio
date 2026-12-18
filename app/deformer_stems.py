@@ -13,7 +13,11 @@ It runs on the graphics card. The authors' own forward pass decodes the twelve t
 25 GB for one 4-second window: on a 24 GB card the driver spills into system memory and a window takes two minutes.
 Here the encoder and the De-Mix bottleneck run once per window, as there, and the shared decoder then runs on four
 tracks at a time: the same operations on the same numbers (the decoder treats each track on its own), about 14 GB
-at most and about 3.5 seconds a window on an RTX 4090. On the processor it works too, but a song takes well over
+at most and about 3.5 seconds a window on an RTX 4090. With less memory free it decodes two tracks at a time, or one:
+slower, same result. The group is chosen from the free memory at the start (estimated, not measured: about 15 GB free
+for four, 12 for two), and PyTorch is held to that free memory, so that running out raises an error instead of
+spilling into system memory (on Windows the driver would otherwise do that, and a window would take minutes); a
+window that runs out is done again with half the group. On the processor it works too, but a song takes well over
 twenty minutes.
 
 Output: one line of JSON per step on standard output: {"progress": 0..1} while it works, then {"done": {...}}.
@@ -66,6 +70,16 @@ def separate_window(model, mix, group, torch):
     return torch.cat(out, 1)
 
 
+def first_group(device, torch):
+    """Tracks to decode together, from the memory free on the card now; PyTorch is then held to that memory."""
+    if device != 'cuda':
+        return 4
+    free, total = torch.cuda.mem_get_info()
+    torch.cuda.set_per_process_memory_fraction(max(0.05, min(1.0, free * 0.97 / total)))
+    gb = free / 2 ** 30
+    return 4 if gb >= 15 else 2 if gb >= 12 else 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--code', required=True, help='folder that holds the deformer package')
@@ -74,7 +88,7 @@ def main():
     parser.add_argument('--output', required=True, help='folder for the FLAC files')
     parser.add_argument('--device', default='cuda', choices=('cpu', 'cuda'))
     parser.add_argument('--threads', type=int, default=0)
-    parser.add_argument('--group', type=int, default=4, help='tracks decoded together (memory against speed)')
+    parser.add_argument('--group', type=int, default=0, help='tracks decoded together (memory against speed); 0: from the free memory')
     options = parser.parse_args()
 
     sys.path.insert(0, options.code)
@@ -99,6 +113,7 @@ def main():
     song = song[:2]
     frames = song.shape[1]
 
+    group = options.group or first_group(device, torch)
     model = load_model(options.model, device=device)
     cfg = model.cfg
     names = list(cfg.sources)
@@ -118,7 +133,16 @@ def main():
     norm = torch.zeros(wav.shape[-1])
     with torch.no_grad():
         for index, s in enumerate(starts):
-            stems = separate_window(model, wav[None, :, s:s + seg].to(device), options.group, torch)[0].float().cpu()
+            while True:
+                try:
+                    stems = separate_window(model, wav[None, :, s:s + seg].to(device), group, torch)[0].float().cpu()
+                    break
+                except torch.OutOfMemoryError:
+                    if group == 1:
+                        raise SystemExit('memory')
+                    group = max(1, group // 2)
+                # out of the except block, so that the failed window's tensors are already let go
+                torch.cuda.empty_cache()
             total[..., s:s + seg] += stems * weight
             norm[s:s + seg] += weight
             say(progress=round((index + 1) / len(starts) * 0.92, 4))
@@ -150,7 +174,7 @@ def main():
         'model': 'deformer', 'stems': names + ['rest'], 'gain': round(20 * math.log10(scale), 2),
         'seconds': round(frames / rate, 3), 'rate': rate, 'levels': levels, 'peaks': peaks,
         'song': level(song * scale), 'rest': levels['rest'], 'took': round(time.time() - started, 1),
-        'threads': threads, 'device': device, 'peak_gb': round(torch.cuda.max_memory_allocated() / 2 ** 30, 2) if device == 'cuda' else 0,
+        'threads': threads, 'device': device, 'group': group, 'peak_gb': round(torch.cuda.max_memory_allocated() / 2 ** 30, 2) if device == 'cuda' else 0,
     })
 
 

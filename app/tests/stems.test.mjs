@@ -80,15 +80,15 @@ test('a song split by DeFormer has its own tracks, and the song without the voic
 
 test('DeFormer refuses to start without a graphics card to borrow or with one too small', { skip: !(await deformerStatus()).ready && 'DeFormer is not downloaded' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'frequenza-stems-')), id = 'e'.repeat(32);
-  const gpu = { memory: async () => ({ free: 4, total: 12 }), training: async () => [], other: () => '', on: () => true, busy: async () => false, off() {}, back() {} };
+  const gpu = { memory: async () => ({ free: 4, total: 8 }), training: async () => [], other: () => '', on: () => true, busy: async () => false, off() {}, back() {} };
   try {
     await assert.rejects(makeStems({ dir, id, model: 'deformer' }), /graphics card/);
     await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu: { ...gpu, memory: async () => null } }), /NVIDIA/);
-    await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu }), /at least 16 GB/);
+    await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu }), /at least 10 GB/);
     const big = { ...gpu, memory: async () => ({ free: 4, total: 24 }) };
     await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu: { ...big, training: async () => ['Test'] } }), /training/);
     await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu: { ...big, busy: async () => true } }), /being generated/);
-    await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu: { ...big, on: () => false } }), /15\.5 GB free/);
+    await assert.rejects(makeStems({ dir, id, model: 'deformer', gpu: { ...big, on: () => false } }), /at least 10 GB free/);
     await assert.rejects(makeStems({ dir, id, model: 'nessuno', gpu: big }), /Unknown model/);
     assert.deepEqual(jobStatus(id), { job: null, busy: null, error: '' });
   } finally {

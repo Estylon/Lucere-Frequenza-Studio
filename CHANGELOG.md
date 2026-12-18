@@ -2,6 +2,21 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
+## 1.5.1 (2026-12-18)
+
+### Changed
+- **DeFormer on cards with less memory.** With less than about 15.5 GB free, DeFormer now decodes two instruments at a
+  time, or one, instead of four: slower, with the same result. It picks the group from the free memory at the start,
+  keeps PyTorch within that memory (so that running out raises an error instead of spilling into system memory, which
+  on Windows makes a window take minutes), and if the memory runs out halfway it does that window again with half the
+  group. It now needs at least 10 GB free, so a 12 GB card will do (it needed a 16 GB card). Below 15.5 GB free the
+  studio still turns the engine off first, when the engine is the one holding the memory. A separation may now take
+  up to three hours before it is stopped.
+
+What was run for this version: `node --test`, and the separation script on the processor with a first window that
+pretends to run out of memory. Not run: on a graphics card. The 10 GB and 12 GB thresholds are estimates, not
+measured; four instruments at a time (13.8 GB at most) was measured on an RTX 4090 in 1.5.0.
+
 ## 1.5.0 (2026-12-18)
 
 ### Added

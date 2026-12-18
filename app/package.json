@@ -1,6 +1,6 @@
 {
   "name": "lucere-frequenza-studio",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Local music studio for ACE Music V1 Flash, with LoRA loading",
   "private": true,
   "type": "module",

@@ -230,12 +230,13 @@ function separate({ python, model, kit, source, output, threads, device, onProgr
       } catch { /* a line that is not ours */ }
     });
     child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
-    const timer = setTimeout(() => child.kill(), 3_600_000);
+    const timer = setTimeout(() => child.kill(), 10_800_000);   // three hours: DeFormer one track at a time on a smaller card
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('close', code => {
       clearTimeout(timer);
       if (code === 0 && done) return resolve(done);
       if (/^silent\s*$/m.test(errors)) return reject(fail('stems.silent', 422));
+      if (/^memory\s*$/m.test(errors)) return reject(fail('stems.out-of-memory', 507));
       reject(new Error(errors.trim().split('\n').at(-1) || 'the program closed with code ' + code));
     });
   });
@@ -250,14 +251,17 @@ export async function splitFile({ source, output, threads, device, onProgress, k
   return separate({ python, model, kit: folder, source, output, threads, device, onProgress, hold });
 }
 
-// DeFormer works on the graphics card and needs this much of it free (measured on an RTX 4090: 13.8 GB at most for
-// the model, plus what CUDA itself takes).
+// DeFormer works on the graphics card. With this much free it decodes four tracks at a time (measured on an RTX 4090:
+// 13.8 GB at most for the model, plus what CUDA itself takes): below it, the studio turns the engine off if it can.
 export const deformerNeeds = 15.5;
+// With less, deformer_stems.py decodes two tracks at a time or one, more slowly; this is the least it is started with
+// (an estimate, not measured: one track at a time should take about 10 GB).
+export const deformerLeast = 10;
 // Is the music engine off because DeFormer is using its memory?
 export const holdsEngine = () => Boolean(job?.holds);
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const round = value => Number(value.toFixed(1));   // 8.5, shown as 8,5 in Italian
-const shortage = free => fail('stems.shortage', 409, deformerNeeds, round(free));
+const shortage = free => fail('stems.shortage', 409, deformerLeast, round(free));
 
 // Starts splitting a song and returns at once: follow it with jobStatus(id), then read stemFacts().
 // fetchSource(file, signal) writes the song's lossless audio into file. For DeFormer, `gpu` is what the server lends:
@@ -276,14 +280,18 @@ export async function makeStems({ dir, id, fetchSource, model: name = 'demucs', 
     if (!gpu) throw fail('stems.gpu-none', 503);
     const memory = await gpu.memory();
     if (!memory) throw fail('stems.no-nvidia', 503);
-    if (memory.total < deformerNeeds) throw fail('stems.gpu-small', 409, round(memory.total));
+    if (memory.total < deformerLeast) throw fail('stems.gpu-small', 409, round(memory.total), deformerLeast);
     // a training holds the same card for hours: a second program on it could make it run out of memory and fail
     const training = await gpu.training();
     if (training.length) throw fail('stems.training', 409, training.join(', '));
     const other = await gpu.other();
     if (other) throw fail(other, 409);
     short = memory.free < deformerNeeds;
-    if (short && !gpu.on()) throw shortage(memory.free);
+    // with the engine already off there is nothing to free: it goes ahead with smaller groups, if there is room
+    if (short && !gpu.on()) {
+      if (memory.free < deformerLeast) throw shortage(memory.free);
+      short = false;
+    }
     if (short && await gpu.busy()) throw fail('stems.engine-busy', 409);
   }
   if (job) throw fail('stems.busy', 409);
@@ -310,7 +318,7 @@ export async function makeStems({ dir, id, fetchSource, model: name = 'demucs', 
           await pause(750);
         }
         if (mine.stopped) throw fail('stems.cancelled', 499);
-        if (memory && memory.free < deformerNeeds) throw shortage(memory.free);
+        if (memory && memory.free < deformerLeast) throw shortage(memory.free);
       }
       mine.stage = 'separating';
       const result = await splitFile({

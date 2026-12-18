@@ -415,10 +415,15 @@
   </dialog>
   <dialog id="stems-dialog" class="studio-dialog stems-dialog" aria-labelledby="stems-title">
     <div class="section-head"><div><h2 id="stems-title" data-i18n="stems.title">Separate tracks</h2><p id="stems-song"></p></div><button class="quiet" id="stems-close" type="button" data-i18n="close">Close</button></div>
-    <p class="master-intro" data-i18n="stems.intro">Splits the song into four tracks: vocals, drums, bass and all the other instruments together. Demucs does it on your computer's processor: the graphics card stays with the engine. The original song does not change.</p>
+    <p class="master-intro" data-i18n="stems.intro">Splits the song into separate tracks. The original song does not change.</p>
+    <div class="segmented compare-toggle stems-models" id="stems-models" aria-label="Which model separates" data-i18n-attr="aria-label:stems.models.aria" hidden>
+      <button type="button" data-stems-model="demucs" aria-pressed="true" data-i18n="stems.model.demucs">Demucs · 4 tracks</button>
+      <button type="button" data-stems-model="deformer" aria-pressed="false" data-i18n="stems.model.deformer">DeFormer · 12 instruments</button>
+    </div>
+    <p class="master-about" id="stems-model-about"></p>
     <section id="stems-kit" hidden>
       <p class="form-message" id="stems-kit-text"></p>
-      <div class="actions"><button class="primary" id="stems-kit-get" type="button">Download Demucs</button></div>
+      <div class="actions"><button class="primary" id="stems-kit-get" type="button">Download</button></div>
     </section>
     <section id="stems-make" hidden>
       <p class="form-message" id="stems-make-text"></p>
@@ -439,8 +444,10 @@
         <span id="stems-duration">0:00</span>
       </div>
       <div id="stems-rows" class="stems-rows"></div>
+      <button type="button" class="quiet" id="stems-show-quiet" hidden></button>
       <p class="master-about" id="stems-note"></p>
-      <p class="master-about" data-i18n="stems.caveat">The separation is not perfect: a track can keep a shadow of the others, above all in full passages. The four tracks together give the song back.</p>
+      <p class="master-about" id="stems-made-by"></p>
+      <p class="master-about" data-i18n="stems.caveat">The separation is not perfect: a track can keep a shadow of the others, above all in full passages. All the tracks together give the song back.</p>
       <div class="actions">
         <div class="downloads" id="stems-mix-downloads" aria-label="Download the song without the vocals" data-i18n-attr="aria-label:stems.mix.aria">
           <a class="secondary" data-stem-format="mp3" download data-i18n="stems.mix.mp3">Instrumental MP3</a>

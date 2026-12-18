@@ -2,6 +2,45 @@
 
 All notable changes to Lucere Frequenza Studio. Dates are YYYY-MM-DD.
 
+## 1.5.0 (2026-12-18)
+
+### Added
+- **Separate tracks with DeFormer: twelve instruments.** The Separate tracks window now lets you choose the model:
+  Demucs (four tracks, on the processor, as before) or [DeFormer](https://github.com/facebookresearch/DeFormer) by
+  Meta FAIR, which splits the song into vocals, drums, bass, electric guitar, acoustic guitar, piano, keys and synths,
+  strings, winds, pitched percussion, sitar and effects, plus "the rest", so that all the tracks add up to the song.
+  DeFormer runs on the graphics card and needs about 15.5 GB free: when the engine holds that memory, the studio turns
+  the engine off for the separation and back on by itself, also after an error or a cancel. It does not start while a
+  song is being generated or queued, while the trainer is training or while a cover is being listened to. Code and
+  model are licensed CC BY-NC 4.0: the tracks are for non-commercial use only. `deformer_stems.py`, `stems.mjs`.
+- **Install downloads DeFormer** on computers with an NVIDIA card (about 582 MB: eight files from a fixed commit of
+  the authors' code, without the training code, and the `deformer_m.pt` model from Hugging Face, each checked against a
+  SHA-256). If that fails the installation goes on, and the window can download it later. The same download runs with
+  `node stems.mjs --download deformer` (or `demucs`).
+- Almost empty tracks (more than 35 dB below the song) are hidden behind **Show the … almost empty tracks too**.
+- `GET /studio/stems` reports both downloads in `kits`, the track `names` and the `models`; `POST /studio/stems/kit` and
+  `POST /studio/stems/ID` take `?model=demucs|deformer`; the job reports its `model` and `stage`.
+
+### Changed
+- DeFormer runs with two changes made in the studio's own script, without touching the authors' files: the attention
+  gets its three tensors in the same 16-bit type (otherwise PyTorch falls back to its slow kernel), and the decoder works
+  on four instruments at a time instead of twelve (twelve at once needs about 25 GB for a 4-second window). Measured on
+  4 seconds of a song, the tracks with 16-bit and 32-bit attention differ by more than 190 dB below the signal.
+- If a separated track goes over full scale, all the tracks are turned down by the same amount, and the window says so.
+
+### Fixed
+- **The instrumental download was wrong in its last second or so.** FFmpeg's `amix` filter, used to add the tracks
+  together, gets the end of the file wrong; the tracks are now added with `amerge` and `pan`, and the instrumental is
+  the exact sum of the tracks, sample by sample (tested).
+
+What was run for this version, on Windows 11 with an RTX 4090: DeFormer on a whole song of 4:08 (7 min 13 s, at most
+13.8 GB of graphics memory) and on a 30-second clip from the window, with the engine turned off and back on by a
+stand-in; the download from scratch and the repair of damaged files; the window in English and in Italian, with
+thirteen tracks playing together, the almost empty tracks shown and hidden, and the instrumental downloaded and checked
+against the sum of the tracks; the refusals (card too small, not enough free memory, a song being generated, a
+training); `node --test`. Not run: with the real engine on during a separation, on other graphics cards, a real
+Pinokio installation from scratch, and listening tests of the separated tracks.
+
 ## 1.4.1 (2026-12-17)
 
 ### Fixed

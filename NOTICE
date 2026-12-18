@@ -17,3 +17,10 @@ makers of ACE Music.
 The LoRA file layout read by "Load LoRA" is the one of the
 ACE-Music-v1-Flash-LM-HoppouAI-LoRA release by HoppouAI, also written by
 Lucere AFV1 Trainer (https://github.com/Estylon/Lucere-AFV1-Trainer).
+
+Separate tracks are made either with Demucs (https://github.com/adefossez/demucs,
+MIT licence) or with DeFormer by Meta FAIR
+(https://github.com/facebookresearch/DeFormer, model facebook/DeFormer on
+Hugging Face), licensed CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/):
+the studio downloads them on request and does not include them, and tracks made
+with DeFormer may be used for non-commercial purposes only.

@@ -259,6 +259,7 @@ const server = createServer(async (req, res) => {
       if (url.searchParams.has('unload')) await unloadEngine();
       else if (url.searchParams.has('reload')) {
         if (covers.holdsEngine()) throw fail('covers.holds-engine', 409);
+        if (stems.holdsEngine()) throw fail('stems.holds-engine', 409);
         await reloadEngine();
       }
       else throw fail('request.path', 404);
@@ -342,20 +343,24 @@ const server = createServer(async (req, res) => {
         }
       }) });
     }
-    const stem = /^\/studio\/stems(?:\/(kit|cancel|[a-f0-9]{32})(?:\/(remove|vocals|drums|bass|other|instrumental))?)?$/.exec(url.pathname);
+    const stem = /^\/studio\/stems(?:\/(kit|cancel|[a-f0-9]{32})(?:\/(remove|[a-z_]{2,20}))?)?$/.exec(url.pathname);
     if (stem) {
-      // Stems (tracks separated with Demucs): GET says whether Demucs is downloaded and which songs have stems;
-      // POST …/kit downloads it; /<song> describes the stems and the job running, makes them (POST, answers at once)
-      // or removes them (POST …/remove); POST …/cancel stops the separation; /<song>/<track> plays it or, with
-      // ?download=<name>&format=<mp3|flac|wav>, downloads it ("instrumental" is the song without the vocal, download only).
+      // Stems (tracks separated with Demucs or DeFormer, ?model=demucs|deformer): GET says which models are downloaded
+      // and which songs have stems; POST …/kit?model= downloads a model; /<song> describes the stems and the job
+      // running, makes them (POST, ?model=, answers at once) or removes them (POST …/remove); POST …/cancel stops the
+      // separation; /<song>/<track> plays it or, with ?download=<name>&format=<mp3|flac|wav>, downloads it
+      // ("instrumental" is the song without the vocal, download only).
       const [, id, action] = stem, dir = library.directory;
       const song = /^[a-f0-9]{32}$/.test(id || '') ? id : null;
+      const model = url.searchParams.get('model') || 'demucs';
+      if (!Object.hasOwn(stems.modelNames, model)) throw fail('stems.model');
       const python = Boolean(await stems.enginePython());
       const state = async () => {
-        const kit = await stems.kitStatus(), job = stems.jobStatus(song);
-        return { available: canTag && python, kit: { ...kit, error: localize(lang, kit.error) }, ...job, error: localize(lang, job.error) };
+        const kits = await stems.kitsStatus(), job = stems.jobStatus(song);
+        for (const kit of Object.values(kits)) kit.error = localize(lang, kit.error);
+        return { available: canTag && python, kit: kits.demucs, kits, ...job, error: localize(lang, job.error) };
       };
-      if (req.method === 'GET' && !id) return reply(res, 200, { ...await state(), names: stems.stemOrder, ids: await stems.stemIds(dir) });
+      if (req.method === 'GET' && !id) return reply(res, 200, { ...await state(), names: stems.stemOrder, models: stems.modelNames, ids: await stems.stemIds(dir) });
       if (req.method === 'GET' && song && !action) return reply(res, 200, { ...await state(), stems: await stems.stemFacts(dir, song) });
       if (req.method === 'GET' && song && action && action !== 'remove') {
         if (!url.searchParams.has('download')) return await stems.sendStem({ dir, id: song, name: action, req, res });
@@ -371,8 +376,8 @@ const server = createServer(async (req, res) => {
         throw fail('request.forbidden', 403);
       }
       if (id === 'kit') {
-        if (!python) throw fail('stems.python', 503);
-        stems.prepareKit();
+        if (!python && model === 'demucs') throw fail('stems.python', 503);
+        stems.prepareKit(model === 'deformer' ? stems.deformerDir : stems.kitDir, model);
         return reply(res, 200, await state());
       }
       if (id === 'cancel') {
@@ -391,7 +396,17 @@ const server = createServer(async (req, res) => {
       await probe.body?.cancel().catch(() => {});
       if (!probe.ok) throw fail('stems.no-audio', 409);
       await stems.makeStems({
-        dir, id: song,
+        dir, id: song, model, gpu: model === 'deformer' ? {
+          memory: covers.graphicsMemory,
+          training: async () => (await covers.coverKit(dir, true).catch(() => ({ training: [] }))).training,
+          other: () => covers.coverJob().busy ? 'stems.cover-busy' : '',
+          on: () => Boolean(engine.managed && (engineAlive() || engine.restarting)),
+          async busy() {
+            const status = await studioStatus('en');
+            return Boolean(status.busy || status.running?.length || status.queued?.length);
+          },
+          off: unloadEngine, back: () => closing ? undefined : reloadEngine()
+        } : undefined,
         async fetchSource(file, signal) {
           const upstream = await fetch(engine.url + '/api/sessions/' + song + '/flac', { redirect: 'error', signal }).catch(() => null);
           if (!upstream?.ok || !upstream.body) throw fail('stems.source', 503);
@@ -433,6 +448,7 @@ const server = createServer(async (req, res) => {
         return reply(res, 200, { ...covers.coverJob(undefined, lang), covers: await covers.coverList(dir) });
       }
       if (one) {
+        if (stems.jobStatus().job?.model === 'deformer') throw fail('stems.deformer-busy', 409);
         await covers.listen({ dir, id: one, wanted: (await readJson(req)).steps, engine: {
           on: () => Boolean(engine.managed && (engineAlive() || engine.restarting)),
           async busy() {
@@ -598,6 +614,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     if (closing) return;
     closing = true;
     covers.cancelListening();
+    stems.cancelStems();
     server.close();
     server.closeAllConnections();
     await engineStart;

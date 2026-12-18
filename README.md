@@ -16,16 +16,17 @@ This is an independent community project. It is not made or endorsed by the make
 - [Pinokio](https://pinokio.co/), or Node.js 22.13 or later. The studio itself needs no npm packages and no Python
 - FFmpeg, for [covers](#cover), [mastering](#mastering), the waveform, [separate tracks](#separate-tracks-stems), [converting audio files](#convert-audio) and writing artist, album and cover into exported MP3 and FLAC files. Pinokio comes with it; without Pinokio, put it on the `PATH` or name it with the `FREQUENZA_FFMPEG` variable. Without FFmpeg the rest of the studio works and these parts say what is missing
 - Only for [covers](#cover) of recordings: [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) on the same computer, with its transcriber and its score writer
-- Optional: about 84 MB for Demucs, downloaded by the studio the first time you ask for [separate tracks](#separate-tracks-stems), and about 110 MB for the stems of each three-minute song
+- About 582 MB for DeFormer, the 12-instrument separator, which **Install** downloads on computers with an NVIDIA card (see [separate tracks](#separate-tracks-stems)); it needs a card with at least 16 GB to run
+- Optional: about 84 MB for Demucs, downloaded by the studio the first time you ask for [separate tracks](#separate-tracks-stems) with it, and about 110 MB for the stems of each three-minute song (about 300 MB for four minutes with DeFormer)
 - Optional: [Ollama](https://ollama.com/) on the same computer with a model of your choice, for the [writing help](#writing-help-and-simple-mode). The studio does not install it and does not download models
 
 ## Using it in Pinokio
 
-1. Open **Lucere Frequenza Studio** and press **Install**. It downloads the official engine for Windows x64 from the [ACE Music V1 Flash releases](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases), checks its SHA-256, runs the engine's own setup, and lets the engine download the model weights (about 10 GB) if they are not there yet.
+1. Open **Lucere Frequenza Studio** and press **Install**. It downloads the official engine for Windows x64 from the [ACE Music V1 Flash releases](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases), checks its SHA-256, runs the engine's own setup, and lets the engine download the model weights (about 10 GB) if they are not there yet. On a computer with an NVIDIA card it then downloads DeFormer for [separate tracks](#separate-tracks-stems) (about 582 MB); if that fails, the installation goes on and the window can download it later.
 2. Press **Start**. **Open the studio** appears as soon as the page is available. Wait until the state at the top says **Engine ready** (one or two minutes the first time).
 3. For a first try press **Load an example** and generate one 30-second variation. The player plays the preview while the song is still being made.
 
-**Update** pulls this repository and installs the latest official engine. **Reset** removes only the local installation of the engine (and the downloaded copy of Demucs, which the studio fetches again when you ask for stems); the model weights, your songs with their masters and stems, and your LoRAs are kept.
+**Update** pulls this repository and installs the latest official engine. **Reset** removes only the local installation of the engine (and the downloaded copies of Demucs and DeFormer, which the window can fetch again); the model weights, your songs with their masters and stems, and your LoRAs are kept.
 
 Under Pinokio the weights live in `<Pinokio home>/checkpoints/ACE-Music-V1-Flash`, outside the launcher folder, so they survive a reinstall. Your songs are in `app/data/songs`, projects and presets in `app/data/studio.sqlite`, LoRAs in `app/data/adapters`, masters in `app/data/masters`, stems in `app/data/stems`, covers in `app/data/covers`.
 
@@ -96,13 +97,30 @@ The details of a finished song show its waveform: how loud it is along its lengt
 
 ## Separate tracks (stems)
 
-**Separate tracks (stems)**, in the details of a finished song, splits it into four tracks: vocals, drums, bass and all the other instruments together.
+**Separate tracks (stems)**, in the details of a finished song, splits it into separate tracks. At the top of the window you choose the model (the choice is kept):
+
+- **Demucs · 4 tracks**: vocals, drums, bass and all the other instruments together. On the processor. MIT licence.
+- **DeFormer · 12 instruments**: vocals, drums, bass, electric guitar, acoustic guitar, piano, keys and synths, strings, winds, pitched percussion, sitar and effects, plus **the rest** (what none of the twelve takes, so that all the tracks add up to the song). On the graphics card. **CC BY-NC 4.0: the tracks are for non-commercial use only.** See [DeFormer](#deformer) below.
+
+With Demucs:
 
 1. The first time, press **Download Demucs**. The studio downloads three files into `app/.engine/stems` (about 84 MB): two small Python packages from PyPI and the `htdemucs` model from Meta's servers. Each file is checked against a SHA-256 written in the studio's code. [Demucs](https://github.com/adefossez/demucs) is MIT-licensed.
 2. Press **Separate the tracks**. On the development machine a 3-minute song takes about a minute; you can close the window, the work goes on.
 3. The window plays the four tracks together, each with its volume, **Solo** and **Mute**; **Without vocals** and **Vocals only** are one press away. Each track, and the instrumental (the song without the vocals), can be downloaded as MP3, FLAC or WAV.
 
 Demucs runs with the engine's own Python, which already has PyTorch, and **on the processor**: the graphics card stays with the music engine. Nothing is installed into the engine's environment: the two packages are unpacked in the studio's folder and added to the import path only for that run. The separation is not perfect: a track can keep a shadow of the others. The stems of a song take about 110 MB for three minutes and live in `app/data/stems`; **Delete the tracks** removes them. It needs FFmpeg and an engine that has been started at least once.
+
+### DeFormer
+
+[DeFormer](https://github.com/facebookresearch/DeFormer) is Meta FAIR's separator; its model is [`facebook/DeFormer`](https://huggingface.co/facebook/DeFormer) on Hugging Face. Code and model are licensed **CC BY-NC 4.0**: the tracks it makes are for non-commercial use only.
+
+- **Install** downloads it on computers with an NVIDIA card (`node stems.mjs --download deformer`); elsewhere, or if that failed, **Download DeFormer** in the window does the same. It is the code that separates (eight files from a fixed commit of the authors' repository, without the training code) and the `deformer_m.pt` model (610 MB), into `app/.engine/deformer`, each file checked against a SHA-256 written in `app/stems.mjs`. The model is opened with PyTorch's restricted loader (`weights_only`).
+- It runs with the engine's Python **on the graphics card** (`app/deformer_stems.py`) and needs a card with at least 16 GB and about **15.5 GB free**. When the engine holds that memory, the studio **turns the engine off**, separates, and **turns it back on by itself**, also when the separation fails or is cancelled. It does not start while a song is being generated or waits in the queue, while Lucere AFV1 Trainer is training, or while a cover is being listened to; meanwhile **Reload model** and the cover listening wait.
+- On the development machine (RTX 4090) it takes about 1.75 seconds per second of music: 7 min 13 s for a song of 4:08, at most 13.8 GB of graphics memory.
+- Tracks that are almost empty (more than 35 dB below the song) are hidden; **Show the … almost empty tracks too** shows them. The instrumental is everything but the vocals, the rest included. If a separated track goes over full scale (a drum hit on its own can), all the tracks are turned down by the same amount and the window says so.
+- The authors call it weak on pitched percussion and effects.
+
+Two changes to the way the authors' code runs, made in the studio's own script without touching their files: in the attention, two tensors arrive in 32 bits and one in 16, which makes PyTorch fall back to its slow kernel, so all three are brought to 16 bits; and the decoder, which the authors run on the twelve instruments at once (about 25 GB for one 4-second window, more than a 24 GB card holds), runs on four instruments at a time (it treats each instrument on its own). Measured on 4 seconds of a song: the tracks with 16-bit and 32-bit attention differ by more than 190 dB below the signal, and decoding four or one at a time gives the same result. The authors' twelve-at-once decoder could not be compared, because it does not fit in the card's memory.
 
 ## Writing help and simple mode
 
@@ -275,12 +293,12 @@ The server listens on the loopback address only. It forwards generation, history
 | `POST /studio/master/ID/remove` | Deletes the master (header `X-Studio: master`) |
 | `GET /studio/master/ID/audio` | The master as FLAC; with `?download=Name&format=mp3` (or `flac`, `wav`) as a download |
 | `GET /studio/waveform/ID` | The waveform of a song: `seconds`, and `peaks` and `levels` from 0 to 255 for at most 1000 slices; `?master` for its master |
-| `GET /studio/stems` | Whether stems can be made (`available`), the state of the Demucs download (`kit`), the song being separated (`busy`) and the `ids` of the songs that have stems |
-| `POST /studio/stems/kit` | Downloads Demucs into the studio's folder (header `X-Studio: stems`); follow it with `GET /studio/stems` |
-| `GET /studio/stems/ID` | The same state, plus `stems` (the facts of the song's stems, or `null`) and `job` with its `progress` |
-| `POST /studio/stems/ID` | Starts separating a song and answers at once (header `X-Studio: stems`) |
+| `GET /studio/stems` | Whether stems can be made (`available`), the state of each model's download (`kits.demucs`, `kits.deformer`), the song being separated (`busy`), the track `names`, the `models` and the `ids` of the songs that have stems |
+| `POST /studio/stems/kit?model=demucs` | Downloads a model (`demucs` or `deformer`) into the studio's folder (header `X-Studio: stems`); follow it with `GET /studio/stems` |
+| `GET /studio/stems/ID` | The same state, plus `stems` (the facts of the song's stems with their `model` and the list of tracks in `stems`, or `null`) and `job` with its `model`, `stage` (`audio`, `engine`, `separating`, `engine-back`) and `progress` |
+| `POST /studio/stems/ID?model=demucs` | Starts separating a song with `demucs` (the default) or `deformer` and answers at once (header `X-Studio: stems`) |
 | `POST /studio/stems/cancel`, `POST /studio/stems/ID/remove` | Stops the separation; deletes the stems of a song |
-| `GET /studio/stems/ID/vocals` | One stem as FLAC (`vocals`, `drums`, `bass`, `other`); with `?download=Name&format=mp3` as a download, where `instrumental` is the song without the vocals |
+| `GET /studio/stems/ID/vocals` | One stem as FLAC (Demucs: `vocals`, `drums`, `bass`, `other`; DeFormer: `drums`, `bass`, `vocals`, `piano`, `ac_guitar`, `e_guitar`, `wind`, `pitched_perc`, `keys`, `sitar`, `sfx`, `strings`, `rest`); with `?download=Name&format=mp3` as a download, where `instrumental` is the song without the vocals |
 | `GET /studio/cover` | Covers: whether FFmpeg is there (`available`), the listening models found (`kit`), the cover being listened to (`busy`) and the list of `covers` |
 | `POST /studio/cover?title=Name` | Opens a cover from the audio file sent as the body (header `X-Studio: cover`); answers with `cover` and its `id` |
 | `POST /studio/cover/song/ID` | Opens a cover from a song of the library (JSON body with `title`, `lyrics`, `score`, `instrumental`) |
@@ -412,6 +430,8 @@ curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/kit
 curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/ID
 curl http://127.0.0.1:8780/studio/stems/ID
 curl "http://127.0.0.1:8780/studio/stems/ID/instrumental?download=Song&format=flac" -o song-instrumental.flac
+# the same with DeFormer's twelve instruments (on the graphics card)
+curl -X POST -H "X-Studio: stems" "http://127.0.0.1:8780/studio/stems/ID?model=deformer"
 
 # cover: send a recording, have it listened to, read lyrics and score with the id of the answer
 curl -X POST -H "X-Studio: cover" -H "Content-Type: application/octet-stream" --data-binary @song.flac "http://127.0.0.1:8780/studio/cover?title=My%20song"
@@ -449,7 +469,7 @@ cd app
 node --test
 ```
 
-The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They also cover the reading, writing and transposing of scores, the covers (files, checks, the memory they need), the mastering settings, the waveform, the stems and the writing help, with a stand-in for Ollama. The ones that need FFmpeg or Demucs are skipped when those are missing. None starts the music engine or the listening models.
+The tests cover the LoRA merge (language model and DiT) on a small made-up model, the names of the LoRAs read from a folder and the reading of the trainer's diary, and check that every text exists in both languages. They also cover the reading, writing and transposing of scores, the covers (files, checks, the memory they need), the mastering settings, the waveform, the stems and the writing help, with a stand-in for Ollama. The ones that need FFmpeg, Demucs or DeFormer are skipped when those are missing. None starts the music engine or the listening models.
 
 The choice of steps of a sound LoRA has its own check, run with the engine's Python on a small made-up model (no graphics card needed): `python -I tests/dit_lora_window_test.py` from `app`. At each call of the model it checks which weights are in place.
 

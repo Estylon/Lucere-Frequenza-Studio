@@ -366,6 +366,9 @@ body[data-view=write] #lyrics { min-height:42vh; font-size:17px; }
 .stems-dialog { width:min(94vw,600px); }
 .stems-dialog .section-head p { overflow-wrap:anywhere; }
 .stems-dialog progress { width:100%; margin-top:10px; }
+.stems-models { display:flex; margin-top:6px; }
+.stems-models button { flex:1; white-space:normal; }
+#stems-show-quiet { margin-top:6px; }
 .stems-dialog .actions { align-items:center; gap:8px; }
 #stems-result .actions { justify-content:space-between; }
 #stems-result .compare-toggle { margin-top:4px; display:flex; }

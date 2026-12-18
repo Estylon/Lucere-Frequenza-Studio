@@ -16,16 +16,17 @@ Lo studio è una pagina web servita dal tuo computer. Manda le richieste al moto
 - [Pinokio](https://pinokio.co/), oppure Node.js 22.13 o successivo. Lo studio in sé non richiede pacchetti npm né Python
 - FFmpeg, per le [cover](#cover), il [mastering](#mastering), la forma d'onda, le [tracce separate](#tracce-separate-stem), [convertire file audio](#converti-audio) e scrivere artista, album e copertina negli MP3 e FLAC esportati. Pinokio lo ha già; senza Pinokio mettilo nel `PATH` oppure indicalo con la variabile `FREQUENZA_FFMPEG`. Senza FFmpeg il resto dello studio funziona e queste parti dicono che cosa manca
 - Solo per le [cover](#cover) di registrazioni: [Lucere AFV1 Trainer](https://github.com/Estylon/Lucere-AFV1-Trainer) sullo stesso computer, con il suo trascrittore e il suo scrittore di spartiti
-- Facoltativo: circa 84 MB per Demucs, che lo studio scarica la prima volta che chiedi le [tracce separate](#tracce-separate-stem), e circa 110 MB per gli stem di ogni brano di tre minuti
+- Circa 582 MB per DeFormer, il separatore a 12 strumenti, che **Install** scarica sui computer con una scheda NVIDIA (vedi [tracce separate](#tracce-separate-stem)); per farlo girare serve una scheda da almeno 16 GB
+- Facoltativo: circa 84 MB per Demucs, che lo studio scarica la prima volta che chiedi le [tracce separate](#tracce-separate-stem) con lui, e circa 110 MB per gli stem di ogni brano di tre minuti (circa 300 MB per quattro minuti con DeFormer)
 - Facoltativo: [Ollama](https://ollama.com/) sullo stesso computer con un modello a tua scelta, per l'[aiuto alla scrittura](#aiuto-alla-scrittura-e-modalità-semplice). Lo studio non lo installa e non scarica modelli
 
 ## Uso in Pinokio
 
-1. Apri **Lucere Frequenza Studio** e premi **Install**. Scarica il motore ufficiale per Windows x64 dalle [release di ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases), ne verifica lo SHA-256, esegue il setup del motore e gli fa scaricare i pesi del modello (circa 10 GB) se non ci sono già.
+1. Apri **Lucere Frequenza Studio** e premi **Install**. Scarica il motore ufficiale per Windows x64 dalle [release di ACE Music V1 Flash](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases), ne verifica lo SHA-256, esegue il setup del motore e gli fa scaricare i pesi del modello (circa 10 GB) se non ci sono già. Su un computer con una scheda NVIDIA scarica poi DeFormer per le [tracce separate](#tracce-separate-stem) (circa 582 MB); se non ci riesce, l'installazione va avanti e la finestra potrà scaricarlo più tardi.
 2. Premi **Start**. La voce **Open the studio** compare appena la pagina è disponibile. Aspetta che lo stato in alto dica **Motore pronto** (uno o due minuti la prima volta).
 3. Per una prima prova premi **Carica un esempio** e genera una variante da 30 secondi. Il lettore fa sentire l'anteprima mentre la canzone è ancora in lavorazione.
 
-**Update** aggiorna questo repository e installa l'ultimo motore ufficiale. **Reset** rimuove solo l'installazione locale del motore (e la copia scaricata di Demucs, che lo studio riprende quando chiedi gli stem); i pesi del modello, le tue canzoni con i loro master e stem, e i tuoi LoRA restano.
+**Update** aggiorna questo repository e installa l'ultimo motore ufficiale. **Reset** rimuove solo l'installazione locale del motore (e le copie scaricate di Demucs e DeFormer, che la finestra può riprendere); i pesi del modello, le tue canzoni con i loro master e stem, e i tuoi LoRA restano.
 
 In Pinokio i pesi stanno in `<cartella di Pinokio>/checkpoints/ACE-Music-V1-Flash`, fuori dalla cartella del launcher, così sopravvivono a una reinstallazione. Le canzoni sono in `app/data/songs`, progetti e preset in `app/data/studio.sqlite`, i LoRA in `app/data/adapters`, i master in `app/data/masters`, gli stem in `app/data/stems`, le cover in `app/data/covers`.
 
@@ -96,13 +97,30 @@ Il dettaglio di un brano finito mostra la sua forma d'onda: quanto è forte lung
 
 ## Tracce separate (stem)
 
-**Tracce separate (stem)**, nel dettaglio di un brano finito, lo divide in quattro tracce: voce, batteria, basso e tutti gli altri strumenti insieme.
+**Tracce separate (stem)**, nel dettaglio di un brano finito, lo divide in tracce separate. In cima alla finestra si sceglie il modello (la scelta resta):
+
+- **Demucs · 4 tracce**: voce, batteria, basso e tutti gli altri strumenti insieme. Sul processore. Licenza MIT.
+- **DeFormer · 12 strumenti**: voce, batteria, basso, chitarra elettrica, chitarra acustica, pianoforte, tastiere e synth, archi, fiati, percussioni intonate, sitar ed effetti, più **il resto** (quello che nessuno dei dodici prende, così tutte le tracce sommate ridanno il brano). Sulla scheda video. **CC BY-NC 4.0: le tracce sono solo per uso non commerciale.** Vedi [DeFormer](#deformer) più sotto.
+
+Con Demucs:
 
 1. La prima volta premi **Scarica Demucs**. Lo studio scarica tre file in `app/.engine/stems` (circa 84 MB): due piccoli pacchetti Python da PyPI e il modello `htdemucs` dai server di Meta. Ogni file viene controllato con uno SHA-256 scritto nel codice dello studio. [Demucs](https://github.com/adefossez/demucs) ha licenza MIT.
 2. Premi **Separa le tracce**. Sulla macchina di sviluppo un brano di 3 minuti richiede circa un minuto; puoi chiudere la finestra, il lavoro continua.
 3. La finestra fa ascoltare le quattro tracce insieme, ognuna con il suo volume, **Solo** e **Muto**; **Senza voce** e **Solo voce** sono a un clic. Ogni traccia, e lo strumentale (il brano senza la voce), si scarica in MP3, FLAC o WAV.
 
 Demucs gira con il Python del motore, che ha già PyTorch, e **sul processore**: la scheda video resta al motore musicale. Nell'ambiente del motore non viene installato niente: i due pacchetti vengono scompattati nella cartella dello studio e aggiunti al percorso di importazione solo per quel lavoro. La separazione non è perfetta: in una traccia può restare un'ombra delle altre. Gli stem di un brano occupano circa 110 MB per tre minuti e stanno in `app/data/stems`; **Elimina le tracce** li toglie. Servono FFmpeg e un motore avviato almeno una volta.
+
+### DeFormer
+
+[DeFormer](https://github.com/facebookresearch/DeFormer) è il separatore di Meta FAIR; il suo modello è [`facebook/DeFormer`](https://huggingface.co/facebook/DeFormer) su Hugging Face. Codice e modello hanno licenza **CC BY-NC 4.0**: le tracce che produce sono solo per uso non commerciale.
+
+- **Install** lo scarica sui computer con una scheda NVIDIA (`node stems.mjs --download deformer`); altrove, o se non è riuscito, **Scarica DeFormer** nella finestra fa lo stesso. Sono il codice che separa (otto file da un commit fissato del repository degli autori, senza la parte di addestramento) e il modello `deformer_m.pt` (610 MB), in `app/.engine/deformer`, ogni file controllato con uno SHA-256 scritto in `app/stems.mjs`. Il modello viene aperto con il lettore ristretto di PyTorch (`weights_only`).
+- Gira con il Python del motore **sulla scheda video** (`app/deformer_stems.py`) e gli servono una scheda da almeno 16 GB e circa **15,5 GB liberi**. Quando quella memoria è occupata dal motore, lo studio **spegne il motore**, separa e **lo riaccende da solo**, anche se la separazione fallisce o viene annullata. Non parte mentre una canzone è in generazione o in coda, mentre Lucere AFV1 Trainer sta facendo un training o mentre una cover sta ascoltando una canzone; intanto **Ricarica il modello** e l'ascolto delle cover aspettano.
+- Sulla macchina di sviluppo (RTX 4090) richiede circa 1,75 secondi per ogni secondo di musica: 7 min 13 s per un brano di 4:08, al massimo 13,8 GB di memoria della scheda.
+- Le tracce quasi vuote (più di 35 dB sotto il brano) sono nascoste; **Mostra anche le … tracce quasi vuote** le fa vedere. Lo strumentale è tutto tranne la voce, «il resto» compreso. Se una traccia separata supera il massimo (un colpo di batteria da solo può farlo), tutte le tracce vengono abbassate dello stesso valore e la finestra lo scrive.
+- Gli autori lo danno debole sulle percussioni intonate e sugli effetti.
+
+Due cambiamenti al modo in cui gira il codice degli autori, fatti nello script dello studio senza toccare i loro file: nell'attenzione due tensori arrivano a 32 bit e uno a 16, e PyTorch allora usa il calcolo lento, quindi li porto tutti e tre a 16 bit; e il decoder, che gli autori fanno girare sui dodici strumenti insieme (circa 25 GB per una finestra di 4 secondi, più di quanto tiene una scheda da 24 GB), gira su quattro strumenti alla volta (tratta ogni strumento per conto suo). Misurato su 4 secondi di un brano: le tracce con l'attenzione a 16 e a 32 bit differiscono di oltre 190 dB sotto il segnale, e decodificare quattro strumenti alla volta o uno alla volta dà lo stesso risultato. Il decoder originale a dodici strumenti insieme non si è potuto confrontare, perché non entra nella memoria della scheda.
 
 ## Aiuto alla scrittura e modalità semplice
 
@@ -275,12 +293,12 @@ Il server ascolta solo sull'indirizzo di loopback. Inoltra al motore generazione
 | `POST /studio/master/ID/remove` | Elimina il master (intestazione `X-Studio: master`) |
 | `GET /studio/master/ID/audio` | Il master in FLAC; con `?download=Nome&format=mp3` (o `flac`, `wav`) come download |
 | `GET /studio/waveform/ID` | La forma d'onda di un brano: `seconds`, e `peaks` e `levels` da 0 a 255 per al massimo 1000 fette; `?master` per il suo master |
-| `GET /studio/stems` | Se gli stem si possono fare (`available`), lo stato del download di Demucs (`kit`), il brano in lavorazione (`busy`) e gli `ids` dei brani che hanno gli stem |
-| `POST /studio/stems/kit` | Scarica Demucs nella cartella dello studio (intestazione `X-Studio: stems`); seguilo con `GET /studio/stems` |
-| `GET /studio/stems/ID` | Lo stesso stato, più `stems` (i dati degli stem del brano, oppure `null`) e `job` con il suo `progress` |
-| `POST /studio/stems/ID` | Avvia la separazione di un brano e risponde subito (intestazione `X-Studio: stems`) |
+| `GET /studio/stems` | Se gli stem si possono fare (`available`), lo stato del download di ogni modello (`kits.demucs`, `kits.deformer`), il brano in lavorazione (`busy`), i nomi delle tracce (`names`), i modelli (`models`) e gli `ids` dei brani che hanno gli stem |
+| `POST /studio/stems/kit?model=demucs` | Scarica un modello (`demucs` o `deformer`) nella cartella dello studio (intestazione `X-Studio: stems`); seguilo con `GET /studio/stems` |
+| `GET /studio/stems/ID` | Lo stesso stato, più `stems` (i dati degli stem del brano con il loro `model` e l'elenco delle tracce in `stems`, oppure `null`) e `job` con il suo `model`, lo `stage` (`audio`, `engine`, `separating`, `engine-back`) e il `progress` |
+| `POST /studio/stems/ID?model=demucs` | Avvia la separazione di un brano con `demucs` (quello predefinito) o `deformer` e risponde subito (intestazione `X-Studio: stems`) |
 | `POST /studio/stems/cancel`, `POST /studio/stems/ID/remove` | Ferma la separazione; elimina gli stem di un brano |
-| `GET /studio/stems/ID/vocals` | Uno stem in FLAC (`vocals`, `drums`, `bass`, `other`); con `?download=Nome&format=mp3` come download, dove `instrumental` è il brano senza la voce |
+| `GET /studio/stems/ID/vocals` | Uno stem in FLAC (Demucs: `vocals`, `drums`, `bass`, `other`; DeFormer: `drums`, `bass`, `vocals`, `piano`, `ac_guitar`, `e_guitar`, `wind`, `pitched_perc`, `keys`, `sitar`, `sfx`, `strings`, `rest`); con `?download=Nome&format=mp3` come download, dove `instrumental` è il brano senza la voce |
 | `GET /studio/cover` | Cover: se c'è FFmpeg (`available`), i modelli di ascolto trovati (`kit`), la cover in ascolto (`busy`) e l'elenco `covers` |
 | `POST /studio/cover?title=Nome` | Apre una cover dal file audio mandato come corpo (intestazione `X-Studio: cover`); risponde con `cover` e il suo `id` |
 | `POST /studio/cover/song/ID` | Apre una cover da un brano della libreria (corpo JSON con `title`, `lyrics`, `score`, `instrumental`) |
@@ -412,6 +430,8 @@ curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/kit
 curl -X POST -H "X-Studio: stems" http://127.0.0.1:8780/studio/stems/ID
 curl http://127.0.0.1:8780/studio/stems/ID
 curl "http://127.0.0.1:8780/studio/stems/ID/instrumental?download=Brano&format=flac" -o brano-strumentale.flac
+# lo stesso con i dodici strumenti di DeFormer (sulla scheda video)
+curl -X POST -H "X-Studio: stems" "http://127.0.0.1:8780/studio/stems/ID?model=deformer"
 
 # cover: manda una registrazione, falla ascoltare, leggi testo e spartito con l'id della risposta
 curl -X POST -H "X-Studio: cover" -H "Content-Type: application/octet-stream" --data-binary @brano.flac "http://127.0.0.1:8780/studio/cover?title=My%20song"
@@ -449,7 +469,7 @@ cd app
 node --test
 ```
 
-I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Coprono anche lettura, scrittura e trasposizione delle partiture, le cover (file, controlli, memoria necessaria), le impostazioni del mastering, la forma d'onda, gli stem e l'aiuto alla scrittura, con un Ollama finto. Quelli che richiedono FFmpeg o Demucs vengono saltati se mancano. Nessuno avvia il motore musicale o i modelli di ascolto.
+I test coprono la fusione del LoRA (modello di composizione e DiT) su un piccolo modello inventato, i nomi dei LoRA letti da una cartella e la lettura del diario del trainer, e controllano che ogni testo esista in entrambe le lingue. Coprono anche lettura, scrittura e trasposizione delle partiture, le cover (file, controlli, memoria necessaria), le impostazioni del mastering, la forma d'onda, gli stem e l'aiuto alla scrittura, con un Ollama finto. Quelli che richiedono FFmpeg, Demucs o DeFormer vengono saltati se mancano. Nessuno avvia il motore musicale o i modelli di ascolto.
 
 La scelta dei passi di un LoRA sul suono ha un controllo suo, da eseguire con il Python del motore su un piccolo modello inventato (non serve la scheda video): `python -I tests/dit_lora_window_test.py` da `app`. A ogni chiamata del modello controlla quali pesi sono al loro posto.
 
